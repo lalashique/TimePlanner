@@ -220,6 +220,10 @@ abstract class MainComponent(
 
         private fun settingsOutputConsumer() = OutputConsumer<SettingsOutput> { output ->
             when (output) {
+                is SettingsOutput.NavigateToCategories -> {
+                    val config = EditorConfig.Categories(mainCategoryId = null)
+                    stackNavigation.pushToFront(Config.Editor(config))
+                }
                 is SettingsOutput.NavigateToBack -> navigateToBack()
             }
         }

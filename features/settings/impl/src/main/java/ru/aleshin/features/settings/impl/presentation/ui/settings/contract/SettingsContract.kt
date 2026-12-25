@@ -41,6 +41,7 @@ internal sealed class SettingsEvent : StoreEvent {
     data object Init : SettingsEvent()
     data object PressResetButton : SettingsEvent()
     data object PressClearDataButton : SettingsEvent()
+    data object PressCategoriesButton : SettingsEvent()
     data object PressDonateButton : SettingsEvent()
     data object PressBackIcon : SettingsEvent()
     data class PressSaveBackupData(val uri: Uri) : SettingsEvent()
@@ -61,4 +62,5 @@ internal sealed class SettingsAction : StoreAction {
 internal sealed class SettingsOutput : BaseOutput {
     data object NavigateToBack : SettingsOutput()
     data object NavigateToDonate : SettingsOutput()
+    data object NavigateToCategories : SettingsOutput()
 }

@@ -94,6 +94,9 @@ internal class SettingsComposeStore @Inject constructor(
                     dataWorkProcessor.work(command).collectAndHandleWork()
                 }
             }
+            is SettingsEvent.PressCategoriesButton -> {
+                consumeOutput(SettingsOutput.NavigateToCategories)
+            }
             is SettingsEvent.PressDonateButton -> {
                 consumeOutput(SettingsOutput.NavigateToDonate)
             }

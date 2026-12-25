@@ -103,6 +103,9 @@ internal abstract class InternalSettingsFeatureComponent(
                 is SettingsScreenOutput.NavigateToDonate -> {
                     stackNavigation.pushToFront(SettingsConfig.Donate)
                 }
+                is SettingsScreenOutput.NavigateToCategories -> {
+                    outputConsumer.consume(SettingsOutput.NavigateToCategories)
+                }
                 is SettingsScreenOutput.NavigateToBack -> navigateToBack()
             }
         }

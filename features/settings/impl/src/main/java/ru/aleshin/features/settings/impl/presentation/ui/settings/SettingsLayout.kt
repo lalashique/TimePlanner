@@ -41,6 +41,7 @@ import ru.aleshin.features.settings.impl.presentation.ui.settings.contract.Setti
 import ru.aleshin.features.settings.impl.presentation.ui.settings.contract.SettingsState
 import ru.aleshin.features.settings.impl.presentation.ui.settings.views.sections.AboutAppSection
 import ru.aleshin.features.settings.impl.presentation.ui.settings.views.sections.AppearanceSection
+import ru.aleshin.features.settings.impl.presentation.ui.settings.views.sections.CategoriesSection
 import ru.aleshin.features.settings.impl.presentation.ui.settings.views.sections.DataSection
 import ru.aleshin.features.settings.impl.presentation.ui.settings.views.sections.DonateButton
 import ru.aleshin.features.settings.impl.presentation.ui.settings.views.sections.InterfaceSection
@@ -230,6 +231,9 @@ private fun SettingsPrimarySections(
             onDynamicColorsChange = { isEnabled ->
                 onEvent(SettingsEvent.ChangedThemeSettings(themeSettings.copy(isDynamicColorEnable = isEnabled)))
             },
+        )
+        CategoriesSection(
+            onOpenCategories = { onEvent(SettingsEvent.PressCategoriesButton) },
         )
         InterfaceSection(
             calendarButtonBehavior = tasksSettings.calendarButtonBehavior,
