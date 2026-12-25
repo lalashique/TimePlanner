@@ -50,7 +50,7 @@ android {
     flavorDimensions += libs.versions.productionDimension.get()
 
     defaultConfig {
-        applicationId = libs.versions.applicationId.get()
+        applicationId = libs.versions.forkApplicationId.get()
         minSdk = libs.versions.minSdkVersion.get().toIntOrNull()
         targetSdk = libs.versions.targetSdkVersion.get().toIntOrNull()
         compileSdk = libs.versions.compileSdkVersion.get().toIntOrNull()

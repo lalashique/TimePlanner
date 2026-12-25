@@ -14,7 +14,7 @@
   ~ limitations under the License.
   -->
 <resources>
-    <string name="app_name" translatable="false">TimePlanner</string>
+    <string name="app_name" translatable="false">TimePlanner Fork</string>
     <string name="shortcut_navigation">Navigation</string>
     <string name="shortcut_home">Home</string>
     <string name="shortcut_overview">Overview</string>
