@@ -84,8 +84,6 @@ internal class TimelineInteractorTest {
 
         assertEquals(listOf(1L, 2L), timeline.timeTasks.map { it.timeTask.key })
         assertEquals(currentDate.at(13, 42), timeline.initialTime)
-        assertEquals(currentDate, timeline.timeTasks.first().minimumStartTime)
-        assertEquals(currentDate.at(9, 5), timeline.timeTasks.first().maximumEndTime)
         assertEquals(
             listOf(
                 TimeRange(currentDate, currentDate.at(9, 0)),
@@ -179,7 +177,7 @@ internal class TimelineInteractorTest {
         timeTaskRepository.tasks.add(task)
         val updatedRange = TimeRange(currentDate.at(11, 0), currentDate.at(12, 0))
 
-        val result = interactor.updateTimeTask(task.key, updatedRange)
+        val result = interactor.updateTimeTasks(mapOf(task.key to updatedRange), isOverlapAllowed = false)
 
         assertTrue(result is Either.Right)
         assertEquals(updatedRange, timeTaskRepository.tasks.single().timeRange)
@@ -197,9 +195,9 @@ internal class TimelineInteractorTest {
         )
         timeTaskRepository.tasks.addAll(listOf(task, occupiedTask))
 
-        val result = interactor.updateTimeTask(
-            timeTaskId = task.key,
-            timeRange = TimeRange(currentDate.at(11, 30), currentDate.at(12, 30)),
+        val result = interactor.updateTimeTasks(
+            timeRanges = mapOf(task.key to TimeRange(currentDate.at(11, 30), currentDate.at(12, 30))),
+            isOverlapAllowed = false,
         )
 
         assertTrue(result is Either.Left)
@@ -210,16 +208,81 @@ internal class TimelineInteractorTest {
     fun undoTimeTaskUpdateRestoresTemplateLink() = runBlocking {
         val task = task(key = 1L, linkedTemplateId = 12L)
         timeTaskRepository.tasks.add(task)
-        val updateResult = interactor.updateTimeTask(
-            timeTaskId = task.key,
-            timeRange = TimeRange(currentDate.at(11, 0), currentDate.at(12, 0)),
+        val updateResult = interactor.updateTimeTasks(
+            timeRanges = mapOf(task.key to TimeRange(currentDate.at(11, 0), currentDate.at(12, 0))),
+            isOverlapAllowed = false,
         )
         val update = (updateResult as Either.Right).data
 
-        val undoResult = interactor.undoTimeTaskUpdate(update)
+        val undoResult = interactor.undoTimeTaskUpdates(update)
 
         assertTrue(undoResult is Either.Right)
         assertEquals(task, timeTaskRepository.tasks.single())
+    }
+
+    @Test
+    fun updateTimeTasksSavesPushedTasksTogetherAndUndoRestoresAll() = runBlocking {
+        val first = task(key = 1L, linkedTemplateId = 12L)
+        val second = task(
+            key = 2L,
+            linkedTemplateId = 13L,
+            timeRange = TimeRange(currentDate.at(10, 0), currentDate.at(11, 0)),
+        )
+        timeTaskRepository.tasks.addAll(listOf(first, second))
+
+        val result = interactor.updateTimeTasks(
+            timeRanges = mapOf(
+                1L to TimeRange(currentDate.at(9, 30), currentDate.at(10, 30)),
+                2L to TimeRange(currentDate.at(10, 30), currentDate.at(11, 30)),
+            ),
+            isOverlapAllowed = false,
+        )
+
+        assertTrue(result is Either.Right)
+        assertEquals(
+            currentDate.at(10, 30),
+            timeTaskRepository.tasks.first { it.key == 2L }.timeRange.from,
+        )
+        interactor.undoTimeTaskUpdates((result as Either.Right).data)
+        assertEquals(setOf(first, second), timeTaskRepository.tasks.toSet())
+    }
+
+    @Test
+    fun undoKeepsOtherChangesMadeAfterTheDrag() = runBlocking {
+        val task = task(key = 1L, linkedTemplateId = null)
+        timeTaskRepository.tasks.add(task)
+        val result = interactor.updateTimeTasks(
+            timeRanges = mapOf(1L to TimeRange(currentDate.at(12, 0), currentDate.at(13, 0))),
+            isOverlapAllowed = false,
+        )
+        timeTaskRepository.addOrUpdateTimeTask(timeTaskRepository.tasks.single().copy(note = "New note"))
+
+        interactor.undoTimeTaskUpdates((result as Either.Right).data)
+
+        assertEquals(task.copy(note = "New note"), timeTaskRepository.tasks.single())
+    }
+
+    @Test
+    fun overlapIsSavedWhenAllowedAndOverlappingTaskCanStillMove() = runBlocking {
+        val first = task(key = 1L, linkedTemplateId = null)
+        val second = task(
+            key = 2L,
+            linkedTemplateId = null,
+            timeRange = TimeRange(currentDate.at(10, 0), currentDate.at(11, 0)),
+        )
+        timeTaskRepository.tasks.addAll(listOf(first, second))
+
+        val overlap = interactor.updateTimeTasks(
+            timeRanges = mapOf(1L to TimeRange(currentDate.at(9, 30), currentDate.at(10, 30))),
+            isOverlapAllowed = true,
+        )
+        val move = interactor.updateTimeTasks(
+            timeRanges = mapOf(1L to TimeRange(currentDate.at(9, 45), currentDate.at(10, 45))),
+            isOverlapAllowed = false,
+        )
+
+        assertTrue(overlap is Either.Right)
+        assertTrue(move is Either.Right)
     }
 
     private fun schedule(timeTasks: List<TimeTaskDetails>) = ScheduleDetails(

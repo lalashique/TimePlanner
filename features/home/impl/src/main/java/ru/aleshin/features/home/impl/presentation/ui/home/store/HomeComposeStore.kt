@@ -80,6 +80,10 @@ internal class HomeComposeStore @Inject constructor(
                     val command = TimelineWorkCommand.ObserveCurrentTime
                     timelineWorkProcessor.work(command).collectAndHandleWork()
                 }
+                launchBackgroundWork(BackgroundKey.COLLISION_MODE) {
+                    val command = TimelineWorkCommand.LoadCollisionMode
+                    timelineWorkProcessor.work(command).collectAndHandleWork()
+                }
                 launchBackgroundWork(BackgroundKey.SETUP_SETTINGS) {
                     val setupCommand = ScheduleWorkCommand.SetupSettings
                     scheduleWorkProcessor.work(setupCommand).collectAndHandleWork()
@@ -139,6 +143,14 @@ internal class HomeComposeStore @Inject constructor(
             is HomeEvent.ChangeHomeViewMode -> launchBackgroundWork(BackgroundKey.SETTINGS_ACTION) {
                 val command = ChangeHomeViewMode(event.mode)
                 scheduleWorkProcessor.work(command).collectAndHandleWork()
+            }
+            is HomeEvent.ChangeTimelineCollisionMode -> launchBackgroundWork(BackgroundKey.COLLISION_MODE) {
+                val command = TimelineWorkCommand.ChangeCollisionMode(event.mode)
+                timelineWorkProcessor.work(command).collectAndHandleWork()
+            }
+            is HomeEvent.PressUndoTimelineUpdate -> launchBackgroundWork(BackgroundKey.TIMELINE_MUTATION) {
+                val command = TimelineWorkCommand.UndoUpdates(event.updates)
+                timelineWorkProcessor.work(command).collectAndHandleWork()
             }
             is HomeEvent.UpdateTimelineTimeTask -> {
                 sendAction(
@@ -201,6 +213,9 @@ internal class HomeComposeStore @Inject constructor(
             homeViewMode = action.settings.homeViewMode,
             calendarButtonBehavior = action.settings.calendarButtonBehavior,
         )
+        is HomeAction.UpdateTimelineCollisionMode -> currentState.copy(
+            timelineCollisionMode = action.mode,
+        )
         is HomeAction.UpdateCurrentTime -> currentState.copy(
             currentTime = action.currentTime,
         )
@@ -222,6 +237,7 @@ internal class HomeComposeStore @Inject constructor(
         CREATE_SCHEDULE,
         DATA_ACTION,
         TIMELINE_MUTATION,
+        COLLISION_MODE,
         CURRENT_TIME,
     }
 

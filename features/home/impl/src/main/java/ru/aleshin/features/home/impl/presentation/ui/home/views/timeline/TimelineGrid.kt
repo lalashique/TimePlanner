@@ -15,9 +15,11 @@
  */
 package ru.aleshin.features.home.impl.presentation.ui.home.views.timeline
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.MutatePriority
 import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -55,6 +57,7 @@ import ru.aleshin.core.presentation.models.tasks.TimeTaskUi
 import ru.aleshin.core.utils.extensions.isCurrentDay
 import ru.aleshin.core.utils.functional.Constants
 import ru.aleshin.core.utils.functional.TimeRange
+import ru.aleshin.features.home.impl.domain.entities.TimelineCollisionMode
 import ru.aleshin.features.home.impl.presentation.models.TimelineScheduleUi
 import ru.aleshin.features.home.impl.presentation.models.TimelineTaskUpdateRequestUi
 import ru.aleshin.features.home.impl.presentation.theme.HomeThemeRes
@@ -65,7 +68,6 @@ import java.util.Date
 import java.util.TimeZone
 import kotlin.math.abs
 import kotlin.math.roundToInt
-import kotlin.math.roundToLong
 
 /**
  * @author Stanislav Aleshin on 17.07.2026.
@@ -78,6 +80,7 @@ internal fun TimelineGrid(
     pendingTimeTaskUpdate: TimelineTaskUpdateRequestUi?,
     failedTimeTaskUpdate: TimelineTaskUpdateRequestUi?,
     taskMaxWidth: Dp?,
+    collisionMode: TimelineCollisionMode,
     scrollState: ScrollState,
     viewportHeight: Int,
     gestureState: TimelineGestureState,
@@ -157,8 +160,16 @@ internal fun TimelineGrid(
             .intersect(schedule.dayTimeRange)
             ?: timeTask.visibleTimeRange
     }
-    val taskPositions = schedule.timeTasks.mapIndexed { index, timeTask ->
+    val taskLanes = remember(visibleTaskRanges) { TimelineLayout.calculateLanes(visibleTaskRanges) }
+    val affectedTimeRanges = gestureState.fetchAffectedTimeRanges(pendingTimeTaskUpdate)
+    val editedTaskPositions = schedule.timeTasks.mapIndexed { index, timeTask ->
         val basePosition = checkNotNull(baseTaskPositionById[timeTask.timeTask.key])
+        val affectedTimeRange = affectedTimeRanges[timeTask.timeTask.key]
+        if (affectedTimeRange?.duration() == timeTask.timeTask.timeRanges.duration()) {
+            return@mapIndexed basePosition.copy(
+                top = layoutResult.scale.fetchOffset(visibleTaskRanges[index].from) + taskSpace / 2f,
+            )
+        }
         val isSelected = gestureState.selectedTimeTaskId == timeTask.timeTask.key
         val dragMode = gestureState.lastDragMode
         val hasPreviewRange = visibleTaskRanges[index] != timeTask.visibleTimeRange
@@ -180,6 +191,23 @@ internal fun TimelineGrid(
             basePosition
         }
     }
+    val editedTaskId = gestureState.taskEdit?.timeTaskId
+        ?: pendingTimeTaskUpdate?.timeTaskId
+        ?: gestureState.selectedTimeTaskId
+    val editedTaskIndex = schedule.timeTasks.indexOfFirst { timeTask ->
+        timeTask.timeTask.key == editedTaskId
+    }
+    val taskPositions = if (affectedTimeRanges.isNotEmpty() && editedTaskIndex >= 0) {
+        TimelineLayout.stackTaskPositions(
+            positions = editedTaskPositions,
+            timeRanges = visibleTaskRanges,
+            lanes = taskLanes,
+            draggedIndex = editedTaskIndex,
+            taskSpace = taskSpace,
+        )
+    } else {
+        editedTaskPositions
+    }
     val verticalPadding = with(density) { TIMELINE_VERTICAL_PADDING.toPx() }
     val timelineHeight = maxOf(
         layoutResult.scale.height,
@@ -188,8 +216,14 @@ internal fun TimelineGrid(
         } ?: layoutResult.scale.height,
     )
     val taskPositionById = taskPositions.associateBy { position -> position.timeTaskId }
-    val taskStartOffsets = visibleTaskRanges.map { timeRange ->
-        layoutResult.scale.fetchOffset(timeRange.from)
+    val taskStartOffsets = visibleTaskRanges.mapIndexed { index, timeRange ->
+        when (schedule.timeTasks[index].timeTask.key in affectedTimeRanges) {
+            true -> taskPositions[index].top - taskSpace / 2f
+            false -> layoutResult.scale.fetchOffset(timeRange.from)
+        }
+    }
+    val startLabelTaskIndexes = visibleTaskRanges.indices.distinctBy { index ->
+        visibleTaskRanges[index].from
     }
     val taskEndOffsets = visibleTaskRanges.map { timeRange ->
         layoutResult.scale.fetchOffset(timeRange.to)
@@ -198,7 +232,10 @@ internal fun TimelineGrid(
     val groupEndTaskIndexes = visibleTaskRanges.indices.filter { index ->
         val timeRange = visibleTaskRanges[index]
         visibleTaskRanges.withIndex().none { (nextIndex, nextTimeRange) ->
-            nextIndex != index && nextTimeRange.from == timeRange.to
+            nextIndex != index && (
+                nextTimeRange.from == timeRange.to ||
+                    (nextIndex < index && nextTimeRange.to == timeRange.to)
+                )
         }
     }.filter { index ->
         taskStartOffsets.withIndex().none { (otherIndex, startOffset) ->
@@ -233,6 +270,7 @@ internal fun TimelineGrid(
         pendingTimeTaskUpdate,
     )
     val currentIsTimeTaskUpdatePending by rememberUpdatedState(isTimeTaskUpdatePending)
+    var createTimeRange by remember(schedule.date) { mutableStateOf<TimeRange?>(null) }
 
     LaunchedEffect(isEditLayoutCompatible, layoutTaskKey) {
         if (!isEditLayoutCompatible) {
@@ -331,7 +369,7 @@ internal fun TimelineGrid(
                         dragAmount = consumedScroll,
                         timeTask = timeTask,
                         scale = activeLayoutResult.scale,
-                        freeTimeRanges = activeSchedule.freeTimeRanges,
+                        timeTasks = activeSchedule.timeTasks,
                         timeStep = activeSchedule.timeStep,
                         minimumTaskDuration = activeSchedule.minimumTaskDuration,
                     )
@@ -419,25 +457,62 @@ internal fun TimelineGrid(
                                     return@detectTapGestures
                                 }
 
-                                val timeRange = fetchCreateTimeRange(
-                                    offset = offset.y,
-                                    scale = layoutResult.scale,
-                                    freeTimeRanges = schedule.freeTimeRanges,
-                                    timeStep = schedule.timeStep,
-                                    minimumDuration = schedule.minimumTaskDuration,
+                                val timeRange = schedule.fetchCreateTimeRange(
+                                    time = layoutResult.scale.fetchTime(offset.y),
                                 ) ?: return@detectTapGestures
                                 currentOnTimeTaskAdd(timeRange.from, timeRange.to)
                             },
                         )
+                    }
+                    .pointerInput(schedule.date) {
+                        var anchorTime: Date? = null
+                        detectDragGesturesAfterLongPress(
+                            onDragStart = { offset ->
+                                val isEnabled = offset.x >= axisWidth.toPx() &&
+                                    gestureState.selectedTimeTaskId == null &&
+                                    !currentIsTimeTaskUpdatePending
+                                createTimeRange = if (isEnabled) {
+                                    currentSchedule.fetchCreateTimeRange(
+                                        time = currentLayoutResult.scale.fetchTime(offset.y),
+                                    )
+                                } else {
+                                    null
+                                }
+                                anchorTime = createTimeRange?.from
+                                if (anchorTime != null) {
+                                    hapticFeedback.performHapticFeedback(HapticFeedbackType.LongPress)
+                                }
+                            },
+                            onDrag = { change, _ ->
+                                anchorTime?.let { startTime ->
+                                    change.consume()
+                                    createTimeRange = TimelineCreateRange.fetchByDrag(
+                                        anchorTime = startTime,
+                                        time = currentLayoutResult.scale.fetchTime(change.position.y),
+                                        dayTimeRange = currentSchedule.dayTimeRange,
+                                        freeTimeRanges = currentSchedule.freeTimeRanges,
+                                        timeStep = currentSchedule.timeStep,
+                                        minimumDuration = currentSchedule.minimumTaskDuration,
+                                    )
+                                }
+                            },
+                            onDragEnd = {
+                                val timeRange = createTimeRange
+                                createTimeRange = null
+                                if (timeRange != null) currentOnTimeTaskAdd(timeRange.from, timeRange.to)
+                            },
+                            onDragCancel = { createTimeRange = null },
+                        )
                     },
             )
-            schedule.timeTasks.forEach { timeTask ->
+            schedule.timeTasks.forEachIndexed { index, timeTask ->
                 val taskEdit = gestureState.taskEdit?.takeIf { edit ->
                     edit.timeTaskId == timeTask.timeTask.key
                 }
                 TimelineTaskCard(
-                    modifier = Modifier.zIndex(1f),
+                    modifier = Modifier.zIndex(if (taskEdit != null) 1.2f else 1f),
                     model = timeTask,
+                    laneCount = taskLanes[index].count,
                     timeRange = gestureState.fetchTimeRange(timeTask, pendingTimeTaskUpdate),
                     colors = checkNotNull(taskColors[timeTask.timeTask.key]),
                     isSelected = gestureState.selectedTimeTaskId == timeTask.timeTask.key,
@@ -484,6 +559,7 @@ internal fun TimelineGrid(
                         gestureState.startTaskEdit(
                             timeTask = timeTask,
                             mode = mode,
+                            collisionMode = collisionMode,
                             externalPendingUpdate = pendingTimeTaskUpdate,
                         ).also { isStarted ->
                             if (isStarted) {
@@ -509,7 +585,7 @@ internal fun TimelineGrid(
                             dragAmount = dragAmount,
                             timeTask = timeTask,
                             scale = layoutResult.scale,
-                            freeTimeRanges = schedule.freeTimeRanges,
+                            timeTasks = schedule.timeTasks,
                             timeStep = schedule.timeStep,
                             minimumTaskDuration = schedule.minimumTaskDuration,
                         )
@@ -541,9 +617,9 @@ internal fun TimelineGrid(
                     isEmphasized = false,
                 )
             }
-            visibleTaskRanges.forEach { timeRange ->
+            startLabelTaskIndexes.forEach { index ->
                 TimelineTimeLabel(
-                    text = rememberTimeTitle(timeRange.from),
+                    text = rememberTimeTitle(visibleTaskRanges[index].from),
                     isEmphasized = true,
                 )
             }
@@ -564,6 +640,12 @@ internal fun TimelineGrid(
                     time = time,
                 )
             }
+            createTimeRange?.let { timeRange ->
+                TimelineCreatePreview(
+                    modifier = Modifier.zIndex(3f),
+                    timeRange = timeRange,
+                )
+            }
         },
     ) { measurables, constraints ->
         val axisWidthPx = axisWidth.roundToPx()
@@ -571,9 +653,11 @@ internal fun TimelineGrid(
         val taskStart = backgroundIndex + 1
         val hourStart = taskStart + schedule.timeTasks.size
         val startLabelStart = hourStart + visibleHourTimes.size
-        val endLabelStart = startLabelStart + schedule.timeTasks.size
+        val endLabelStart = startLabelStart + startLabelTaskIndexes.size
         val nowLineIndex = endLabelStart + groupEndTaskIndexes.size
         val nowLabelIndex = nowLineIndex + if (visibleCurrentTime != null) 1 else 0
+        val createPreviewIndex = nowLineIndex + if (visibleCurrentTime != null) 2 else 0
+        val laneSpace = TIMELINE_LANE_SPACE.roundToPx()
         val taskStartPadding = TIMELINE_TASK_START_PADDING.roundToPx()
         val availableTaskWidth = (
             constraints.maxWidth - axisWidthPx - taskStartPadding -
@@ -592,7 +676,7 @@ internal fun TimelineGrid(
             val position = checkNotNull(taskPositionById[timeTask.timeTask.key])
             measurables[taskStart + index].measure(
                 Constraints.fixed(
-                    width = taskWidth,
+                    width = fetchLaneWidth(taskWidth, taskLanes[index].count, laneSpace),
                     height = position.height.roundToInt().coerceAtLeast(1),
                 ),
             )
@@ -603,7 +687,7 @@ internal fun TimelineGrid(
         val hourPlaceables = visibleHourTimes.indices.map { index ->
             measurables[hourStart + index].measure(labelConstraints)
         }
-        val startLabelPlaceables = schedule.timeTasks.indices.map { index ->
+        val startLabelPlaceables = startLabelTaskIndexes.indices.map { index ->
             measurables[startLabelStart + index].measure(labelConstraints)
         }
         val endLabelPlaceables = groupEndTaskIndexes.indices.map { index ->
@@ -611,7 +695,9 @@ internal fun TimelineGrid(
         }
         val labelAnchorOffsets = visibleHourTimes.map { hourTime ->
             layoutResult.scale.fetchOffset(hourTime)
-        } + taskStartOffsets + groupEndTaskIndexes.map { index ->
+        } + startLabelTaskIndexes.map { index ->
+            taskStartOffsets[index]
+        } + groupEndTaskIndexes.map { index ->
             taskEndOffsets[index]
         }
         val labelHeights = hourPlaceables.map { placeable ->
@@ -642,12 +728,25 @@ internal fun TimelineGrid(
             )
         }
 
+        val createPreview = createTimeRange?.let { timeRange ->
+            val top = layoutResult.scale.fetchOffset(timeRange.from)
+            val height = layoutResult.scale.fetchOffset(timeRange.to) - top
+            measurables[createPreviewIndex].measure(
+                Constraints(
+                    minWidth = taskWidth,
+                    maxWidth = taskWidth,
+                    minHeight = height.roundToInt().coerceAtLeast(1),
+                ),
+            ) to top
+        }
+
         layout(constraints.maxWidth, timelineHeight.roundToInt()) {
             backgroundPlaceable.placeRelative(0, 0)
             schedule.timeTasks.forEachIndexed { index, timeTask ->
                 val position = checkNotNull(taskPositionById[timeTask.timeTask.key])
                 taskPlaceables[index].placeRelative(
-                    axisWidthPx + taskStartPadding,
+                    axisWidthPx + taskStartPadding + taskLanes[index].index *
+                        (fetchLaneWidth(taskWidth, taskLanes[index].count, laneSpace) + laneSpace),
                     position.top.roundToInt(),
                 )
             }
@@ -655,7 +754,7 @@ internal fun TimelineGrid(
                 val placeable = hourPlaceables[index]
                 placeable.placeRelative(0, labelTopPositions[index].roundToInt())
             }
-            schedule.timeTasks.forEachIndexed { index, timeTask ->
+            startLabelTaskIndexes.indices.forEach { index ->
                 val placeable = startLabelPlaceables[index]
                 val labelIndex = visibleHourTimes.size + index
                 placeable.placeRelative(0, labelTopPositions[labelIndex].roundToInt())
@@ -663,9 +762,12 @@ internal fun TimelineGrid(
             groupEndTaskIndexes.forEachIndexed { placeableIndex, taskIndex ->
                 val placeable = endLabelPlaceables[placeableIndex]
                 val labelIndex = visibleHourTimes.size +
-                    schedule.timeTasks.size +
+                    startLabelTaskIndexes.size +
                     placeableIndex
                 placeable.placeRelative(0, labelTopPositions[labelIndex].roundToInt())
+            }
+            createPreview?.let { (placeable, top) ->
+                placeable.placeRelative(axisWidthPx + taskStartPadding, top.roundToInt())
             }
             if (nowLinePlaceable != null && nowPlaceable != null) {
                 val nowOffset = layoutResult.scale.fetchOffset(checkNotNull(visibleCurrentTime))
@@ -737,6 +839,27 @@ private fun TimelineNowLabel(
             color = MaterialTheme.colorScheme.onPrimary,
             maxLines = 1,
             style = MaterialTheme.typography.labelSmall,
+        )
+    }
+}
+
+@Composable
+private fun TimelineCreatePreview(
+    modifier: Modifier,
+    timeRange: TimeRange,
+) {
+    Surface(
+        modifier = modifier,
+        shape = MaterialTheme.shapes.medium,
+        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.85f),
+        border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary),
+    ) {
+        Text(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp),
+            text = "${rememberTimeTitle(timeRange.from)} – ${rememberTimeTitle(timeRange.to)}",
+            color = MaterialTheme.colorScheme.onPrimaryContainer,
+            maxLines = 1,
+            style = MaterialTheme.typography.labelLarge,
         )
     }
 }
@@ -830,34 +953,22 @@ internal fun fetchTimelineHourTimes(
     return hourTimes
 }
 
-private fun fetchCreateTimeRange(
-    offset: Float,
-    scale: TimelineScale,
-    freeTimeRanges: List<TimeRange>,
-    timeStep: Long,
-    minimumDuration: Long,
-): TimeRange? {
-    val desiredTime = scale.fetchTime(offset).snap(scale.dayTimeRange.from, timeStep)
-    val freeTimeRange = freeTimeRanges.find { timeRange ->
-        desiredTime >= timeRange.from && desiredTime < timeRange.to
-    } ?: return null
-    val latestStartTime = freeTimeRange.to.time - minimumDuration
-    if (latestStartTime < freeTimeRange.from.time) return null
-
-    val startTime = Date(desiredTime.time.coerceIn(freeTimeRange.from.time, latestStartTime))
-    val endTime = Date(
-        (startTime.time + DEFAULT_TASK_DURATION).coerceAtMost(freeTimeRange.to.time),
+private fun TimelineScheduleUi.fetchCreateTimeRange(time: Date): TimeRange? {
+    return TimelineCreateRange.fetchByTap(
+        time = time,
+        dayTimeRange = dayTimeRange,
+        freeTimeRanges = freeTimeRanges,
+        timeStep = timeStep,
+        minimumDuration = minimumTaskDuration,
+        defaultDuration = DEFAULT_TASK_DURATION,
     )
-    return TimeRange(startTime, endTime)
 }
 
-private fun Date.snap(
-    startTime: Date,
-    timeStep: Long,
-): Date {
-    val steps = ((time - startTime.time) / timeStep.toDouble()).roundToLong()
-    return Date(startTime.time + steps * timeStep)
+private fun fetchLaneWidth(taskWidth: Int, laneCount: Int, laneSpace: Int): Int {
+    return ((taskWidth - laneSpace * (laneCount - 1)) / laneCount).coerceAtLeast(0)
 }
+
+private fun TimeRange.duration(): Long = to.time - from.time
 
 private fun Date.isQuarterHour(): Boolean {
     return Calendar.getInstance().apply { time = this@isQuarterHour }
@@ -884,6 +995,7 @@ private val TIMELINE_TASK_MIN_HEIGHT = 58.dp
 private val TIMELINE_TASK_MAX_HEIGHT = 720.dp
 private val TIMELINE_FREE_TIME_MIN_HEIGHT = 10.dp
 private val TIMELINE_TASK_SPACE = 2.dp
+private val TIMELINE_LANE_SPACE = 4.dp
 private val TIMELINE_VERTICAL_PADDING = TIMELINE_TASK_MIN_HEIGHT
 private val TIMELINE_24_HOUR_AXIS_WIDTH = 68.dp
 private val TIMELINE_12_HOUR_AXIS_WIDTH = 84.dp

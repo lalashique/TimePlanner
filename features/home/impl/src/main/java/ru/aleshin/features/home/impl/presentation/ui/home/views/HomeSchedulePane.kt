@@ -120,6 +120,10 @@ internal fun HomeSchedulePane(
                             pendingTimeTaskUpdate = state.pendingTimelineTaskUpdate,
                             failedTimeTaskUpdate = state.failedTimelineTaskUpdate,
                             taskMaxWidth = timelineTaskMaxWidth,
+                            collisionMode = state.timelineCollisionMode,
+                            onCollisionModeChange = { mode ->
+                                onEvent(HomeEvent.ChangeTimelineCollisionMode(mode))
+                            },
                             onTimeTaskEdit = { timeTaskId ->
                                 onEvent(HomeEvent.PressEditTimelineTimeTaskButton(timeTaskId))
                             },

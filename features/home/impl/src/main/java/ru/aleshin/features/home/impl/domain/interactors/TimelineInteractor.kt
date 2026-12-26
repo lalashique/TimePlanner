@@ -49,9 +49,14 @@ internal interface TimelineInteractor {
 
     fun fetchTimelineSchedule(date: Date, schedule: ScheduleDetails?): TimelineSchedule
 
-    suspend fun updateTimeTask(timeTaskId: Long, timeRange: TimeRange): DomainResult<HomeFailures, TimelineTaskUpdate>
+    suspend fun updateTimeTasks(
+        timeRanges: Map<Long, TimeRange>,
+        isOverlapAllowed: Boolean,
+    ): DomainResult<HomeFailures, List<TimelineTaskUpdate>>
 
-    suspend fun undoTimeTaskUpdate(update: TimelineTaskUpdate): DomainResult<HomeFailures, TimelineTaskUpdate>
+    suspend fun undoTimeTaskUpdates(
+        updates: List<TimelineTaskUpdate>,
+    ): DomainResult<HomeFailures, List<TimelineTaskUpdate>>
 
     class Base @Inject constructor(
         private val scheduleRepository: ScheduleRepository,
@@ -85,11 +90,9 @@ internal interface TimelineInteractor {
                 initialTime = fetchInitialTime(date, dayTimeRange, timeTasks),
                 timeStep = TIME_STEP,
                 minimumTaskDuration = MINIMUM_TASK_DURATION,
-                timeTasks = visibleTimeTasks.mapIndexed { index, (timeTask, visibleTimeRange) ->
+                timeTasks = visibleTimeTasks.map { (timeTask, visibleTimeRange) ->
                     timeTask.fetchTimelineTimeTask(
                         visibleTimeRange = visibleTimeRange,
-                        previousTimeRange = visibleTimeRanges.getOrNull(index - 1),
-                        nextTimeRange = visibleTimeRanges.getOrNull(index + 1),
                         dayTimeRange = dayTimeRange,
                     )
                 },
@@ -97,38 +100,43 @@ internal interface TimelineInteractor {
             )
         }
 
-        override suspend fun updateTimeTask(
-            timeTaskId: Long,
-            timeRange: TimeRange,
+        override suspend fun updateTimeTasks(
+            timeRanges: Map<Long, TimeRange>,
+            isOverlapAllowed: Boolean,
         ) = eitherWrapper.wrap {
-            val previousTimeTask = checkNotNull(timeTaskRepository.fetchTimeTaskById(timeTaskId))
-            validateTimeRange(previousTimeTask, timeRange)
-
-            val updatedTimeTask = previousTimeTask.copy(
-                timeRange = timeRange,
-                linkedTemplateId = null,
-            )
-            timeTaskRepository.addOrUpdateTimeTask(updatedTimeTask)
-
-            TimelineTaskUpdate(
-                previousTimeTask = previousTimeTask,
-                updatedTimeTask = updatedTimeTask,
-            )
+            val updates = timeRanges.map { (timeTaskId, timeRange) ->
+                val previousTimeTask = checkNotNull(timeTaskRepository.fetchTimeTaskById(timeTaskId))
+                validateDuration(previousTimeTask.timeRange, timeRange)
+                TimelineTaskUpdate(
+                    previousTimeTask = previousTimeTask,
+                    updatedTimeTask = previousTimeTask.copy(
+                        timeRange = timeRange,
+                        linkedTemplateId = null,
+                    ),
+                )
+            }
+            if (!isOverlapAllowed) validateNewOverlaps(updates)
+            timeTaskRepository.addOrUpdateTimeTasks(updates.map { update -> update.updatedTimeTask })
+            updates
         }
 
-        override suspend fun undoTimeTaskUpdate(
-            update: TimelineTaskUpdate,
+        override suspend fun undoTimeTaskUpdates(
+            updates: List<TimelineTaskUpdate>,
         ) = eitherWrapper.wrap {
-            val currentTimeTask = checkNotNull(
-                timeTaskRepository.fetchTimeTaskById(update.updatedTimeTask.key),
-            )
-            validateTimeRange(currentTimeTask, update.previousTimeTask.timeRange)
-            timeTaskRepository.addOrUpdateTimeTask(update.previousTimeTask)
-
-            TimelineTaskUpdate(
-                previousTimeTask = currentTimeTask,
-                updatedTimeTask = update.previousTimeTask,
-            )
+            val undoUpdates = updates.map { update ->
+                val currentTimeTask = checkNotNull(
+                    timeTaskRepository.fetchTimeTaskById(update.updatedTimeTask.key),
+                )
+                TimelineTaskUpdate(
+                    previousTimeTask = currentTimeTask,
+                    updatedTimeTask = currentTimeTask.copy(
+                        timeRange = update.previousTimeTask.timeRange,
+                        linkedTemplateId = update.previousTimeTask.linkedTemplateId,
+                    ),
+                )
+            }
+            timeTaskRepository.addOrUpdateTimeTasks(undoUpdates.map { update -> update.updatedTimeTask })
+            undoUpdates
         }
 
         private fun fetchInitialTime(
@@ -147,8 +155,6 @@ internal interface TimelineInteractor {
 
         private fun TimeTaskDetails.fetchTimelineTimeTask(
             visibleTimeRange: TimeRange,
-            previousTimeRange: TimeRange?,
-            nextTimeRange: TimeRange?,
             dayTimeRange: TimeRange,
         ): TimelineTimeTask {
             return TimelineTimeTask(
@@ -169,8 +175,6 @@ internal interface TimelineInteractor {
                 ),
                 executionStatus = executionStatus,
                 visibleTimeRange = visibleTimeRange,
-                minimumStartTime = previousTimeRange?.to ?: dayTimeRange.from,
-                maximumEndTime = nextTimeRange?.from ?: dayTimeRange.to,
                 canMove = startTime >= dayTimeRange.from &&
                     endTime <= dayTimeRange.to &&
                     endTime.time - startTime.time <
@@ -180,28 +184,44 @@ internal interface TimelineInteractor {
             )
         }
 
-        private suspend fun validateTimeRange(
-            timeTask: TimeTask,
-            timeRange: TimeRange,
-        ) {
-            if (timeRange.to.time - timeRange.from.time < MINIMUM_TASK_DURATION) {
+        private fun validateDuration(previous: TimeRange, updated: TimeRange) {
+            val previousDuration = previous.to.time - previous.from.time
+            val updatedDuration = updated.to.time - updated.from.time
+            if (updatedDuration < minOf(previousDuration, MINIMUM_TASK_DURATION)) {
                 throw TimeShiftException()
             }
-            val scheduleRange = TimeRange(timeTask.date.shiftDay(-1), timeTask.date.shiftDay(2))
-            val timeRanges = scheduleRepository.fetchSchedulesByRange(scheduleRange).first()
-                .asSequence()
-                .flatMap { schedule -> schedule.allTimeTasks.asSequence() }
-                .distinctBy { otherTimeTask -> otherTimeTask.key }
-                .filter { otherTimeTask -> otherTimeTask.key != timeTask.key }
-                .map { otherTimeTask -> otherTimeTask.timeRange }
-                .toList()
-            val overlayResult = overlayManager.isOverlay(timeRange, timeRanges)
+        }
 
-            if (overlayResult.isOverlay) {
-                throw TimeOverlayException(
-                    startOverlay = overlayResult.leftTimeBorder,
-                    endOverlay = overlayResult.rightTimeBorder,
+        private suspend fun validateNewOverlaps(updates: List<TimelineTaskUpdate>) {
+            val scheduleRange = TimeRange(
+                from = updates.minOf { update -> update.previousTimeTask.date }.shiftDay(-1),
+                to = updates.maxOf { update -> update.previousTimeTask.date }.shiftDay(2),
+            )
+            val previousTimeRanges = scheduleRepository.fetchSchedulesByRange(scheduleRange).first()
+                .flatMap { schedule -> schedule.allTimeTasks }
+                .associate { timeTask -> timeTask.key to timeTask.timeRange }
+            val updatedTimeRanges = previousTimeRanges + updates.associate { update ->
+                update.updatedTimeTask.key to update.updatedTimeTask.timeRange
+            }
+
+            updates.forEach { update ->
+                val timeTaskId = update.updatedTimeTask.key
+                val previousTimeRange = update.previousTimeTask.timeRange
+                val otherTimeRanges = updatedTimeRanges.filterKeys { otherId ->
+                    val otherPreviousRange = previousTimeRanges[otherId]
+                    otherId != timeTaskId && otherPreviousRange != null &&
+                        !overlayManager.isOverlay(previousTimeRange, listOf(otherPreviousRange)).isOverlay
+                }
+                val overlayResult = overlayManager.isOverlay(
+                    current = update.updatedTimeTask.timeRange,
+                    allTimeRanges = otherTimeRanges.values.toList(),
                 )
+                if (overlayResult.isOverlay) {
+                    throw TimeOverlayException(
+                        startOverlay = overlayResult.leftTimeBorder,
+                        endOverlay = overlayResult.rightTimeBorder,
+                    )
+                }
             }
         }
 

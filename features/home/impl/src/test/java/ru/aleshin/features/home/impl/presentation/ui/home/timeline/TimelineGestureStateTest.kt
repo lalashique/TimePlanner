@@ -23,6 +23,7 @@ import ru.aleshin.core.presentation.models.categories.MainCategoryUi
 import ru.aleshin.core.presentation.models.tasks.TimeTaskUi
 import ru.aleshin.core.utils.functional.Constants
 import ru.aleshin.core.utils.functional.TimeRange
+import ru.aleshin.features.home.impl.domain.entities.TimelineCollisionMode
 import ru.aleshin.features.home.impl.presentation.models.TimelineTaskUpdateRequestUi
 import ru.aleshin.features.home.impl.presentation.models.TimelineTimeTaskUi
 import ru.aleshin.features.home.impl.presentation.ui.home.views.timeline.TimelineGestureState
@@ -38,9 +39,10 @@ import java.util.Date
 internal class TimelineGestureStateTest {
 
     @Test
-    fun moveJumpsOverOccupiedTimeAndPreservesDuration() {
+    fun movePushesNextTaskAndPreservesDuration() {
         val date = date()
         val timeTask = timeTask(date)
+        val nextTask = timeTask(date, key = 2L, timeRange = TimeRange(date.at(11, 0), date.at(12, 0)))
         val scale = linearScale(date)
         val state = TimelineGestureState().apply {
             startEditMode(timeTask)
@@ -51,14 +53,16 @@ internal class TimelineGestureStateTest {
             dragAmount = scale.fetchOffset(date.at(10, 30)) - scale.fetchOffset(date.at(9, 0)),
             timeTask = timeTask,
             scale = scale,
-            freeTimeRanges = listOf(TimeRange(date.at(11, 0), date.at(13, 0))),
+            timeTasks = listOf(timeTask, nextTask),
             timeStep = TIME_STEP,
             minimumTaskDuration = TIME_STEP,
         )
 
-        val updatedRange = state.finishTaskEdit()?.timeRange
-        assertEquals(date.at(11, 0), updatedRange?.from)
-        assertEquals(Constants.Date.MILLIS_IN_HOUR, updatedRange?.let { it.to.time - it.from.time })
+        val request = checkNotNull(state.finishTaskEdit())
+        val pushedRange = TimeRange(date.at(11, 30), date.at(12, 30))
+        assertEquals(TimeRange(date.at(10, 30), date.at(11, 30)), request.timeRange)
+        assertEquals(mapOf(2L to pushedRange), request.affectedTimeRanges)
+        assertEquals(pushedRange, state.fetchTimeRange(nextTask))
     }
 
     @Test
@@ -66,8 +70,6 @@ internal class TimelineGestureStateTest {
         val date = date()
         val timeTask = timeTask(
             date = date,
-            minimumStartTime = date,
-            maximumEndTime = date.shiftDay(),
         )
         val scale = linearScale(date)
         val state = TimelineGestureState().apply {
@@ -79,7 +81,7 @@ internal class TimelineGestureStateTest {
             dragAmount = scale.fetchOffset(date) - scale.fetchOffset(date.at(9, 0)),
             timeTask = timeTask,
             scale = scale,
-            freeTimeRanges = emptyList(),
+            timeTasks = emptyList(),
             timeStep = TIME_STEP,
             minimumTaskDuration = TIME_STEP,
         )
@@ -90,8 +92,6 @@ internal class TimelineGestureStateTest {
             timeTask(
                 date = date,
                 timeRange = TimeRange(date, date.at(1, 0)),
-                minimumStartTime = date,
-                maximumEndTime = date.shiftDay(),
             ),
         )
         state.startTaskEdit(timeTask, TimelineTaskDragMode.MOVE)
@@ -99,7 +99,7 @@ internal class TimelineGestureStateTest {
             dragAmount = scale.fetchOffset(date.shiftDay()) - scale.fetchOffset(date),
             timeTask = timeTask,
             scale = scale,
-            freeTimeRanges = emptyList(),
+            timeTasks = emptyList(),
             timeStep = TIME_STEP,
             minimumTaskDuration = TIME_STEP,
         )
@@ -111,25 +111,26 @@ internal class TimelineGestureStateTest {
     }
 
     @Test
-    fun resizeStopsAtNextTaskBoundary() {
+    fun resizeLeavesMinimumTimeForNextTask() {
         val date = date()
         val timeTask = timeTask(date)
+        val nextTask = timeTask(date, key = 2L, timeRange = TimeRange(date.at(11, 0), date.at(12, 0)))
         val scale = linearScale(date)
         val state = TimelineGestureState().apply {
             startEditMode(timeTask)
-            startTaskEdit(timeTask, TimelineTaskDragMode.RESIZE_END)
+            startTaskEdit(timeTask, TimelineTaskDragMode.RESIZE_END, TimelineCollisionMode.RESIZE_NEXT)
         }
 
         state.dragTask(
             dragAmount = scale.fetchOffset(date.at(14, 0)) - scale.fetchOffset(date.at(10, 0)),
             timeTask = timeTask,
             scale = scale,
-            freeTimeRanges = emptyList(),
+            timeTasks = listOf(timeTask, nextTask),
             timeStep = TIME_STEP,
             minimumTaskDuration = TIME_STEP,
         )
 
-        assertEquals(date.at(11, 0), state.finishTaskEdit()?.timeRange?.to)
+        assertEquals(date.at(11, 55), state.finishTaskEdit()?.timeRange?.to)
     }
 
     @Test
@@ -144,7 +145,7 @@ internal class TimelineGestureStateTest {
             dragAmount = scale.fetchOffset(date.at(10, 30)) - scale.fetchOffset(date.at(10, 0)),
             timeTask = timeTask,
             scale = scale,
-            freeTimeRanges = emptyList(),
+            timeTasks = emptyList(),
             timeStep = TIME_STEP,
             minimumTaskDuration = TIME_STEP,
         )
@@ -161,7 +162,7 @@ internal class TimelineGestureStateTest {
             dragAmount = scale.fetchOffset(date.at(10, 45)) - scale.fetchOffset(date.at(10, 30)),
             timeTask = timeTask,
             scale = scale,
-            freeTimeRanges = emptyList(),
+            timeTasks = emptyList(),
             timeStep = TIME_STEP,
             minimumTaskDuration = TIME_STEP,
         )
@@ -181,7 +182,7 @@ internal class TimelineGestureStateTest {
             dragAmount = scale.fetchOffset(date.at(10, 30)) - scale.fetchOffset(date.at(10, 0)),
             timeTask = timeTask,
             scale = scale,
-            freeTimeRanges = emptyList(),
+            timeTasks = emptyList(),
             timeStep = TIME_STEP,
             minimumTaskDuration = TIME_STEP,
         )
@@ -201,8 +202,6 @@ internal class TimelineGestureStateTest {
         val originalTask = timeTask(
             date = date,
             timeRange = TimeRange(date.at(8, 30), date.at(15, 45)),
-            minimumStartTime = date,
-            maximumEndTime = date.shiftDay(),
         )
         val scale = linearScale(date)
         val state = TimelineGestureState().apply {
@@ -215,7 +214,7 @@ internal class TimelineGestureStateTest {
                 scale.fetchOffset(date.at(15, 45)),
             timeTask = originalTask,
             scale = scale,
-            freeTimeRanges = emptyList(),
+            timeTasks = emptyList(),
             timeStep = TIME_STEP,
             minimumTaskDuration = TIME_STEP,
         )
@@ -223,8 +222,6 @@ internal class TimelineGestureStateTest {
         val resizedTask = timeTask(
             date = date,
             timeRange = resizeUpdate.timeRange,
-            minimumStartTime = date,
-            maximumEndTime = date.shiftDay(),
         )
 
         state.synchronize(resizedTask)
@@ -234,7 +231,7 @@ internal class TimelineGestureStateTest {
                 scale.fetchOffset(date.at(8, 30)),
             timeTask = resizedTask,
             scale = scale,
-            freeTimeRanges = emptyList(),
+            timeTasks = emptyList(),
             timeStep = TIME_STEP,
             minimumTaskDuration = TIME_STEP,
         )
@@ -249,8 +246,6 @@ internal class TimelineGestureStateTest {
         val originalTask = timeTask(
             date = date,
             timeRange = TimeRange(date.at(8, 30), date.at(15, 45)),
-            minimumStartTime = date,
-            maximumEndTime = date.shiftDay(),
         )
         val scale = linearScale(date)
         val state = TimelineGestureState().apply {
@@ -263,7 +258,7 @@ internal class TimelineGestureStateTest {
                 scale.fetchOffset(date.at(15, 45)),
             timeTask = originalTask,
             scale = scale,
-            freeTimeRanges = emptyList(),
+            timeTasks = emptyList(),
             timeStep = TIME_STEP,
             minimumTaskDuration = TIME_STEP,
         )
@@ -279,8 +274,6 @@ internal class TimelineGestureStateTest {
         val resizedTask = timeTask(
             date = date,
             timeRange = resizeUpdate.timeRange,
-            minimumStartTime = date,
-            maximumEndTime = date.shiftDay(),
         )
         state.synchronize(resizedTask)
 
@@ -324,8 +317,6 @@ internal class TimelineGestureStateTest {
             date = date,
             timeRange = TimeRange(date.at(23, 0), dayEnd.at(1, 0)),
             visibleTimeRange = TimeRange(date.at(23, 0), dayEnd),
-            minimumStartTime = date.at(22, 0),
-            maximumEndTime = dayEnd.at(1, 0),
             canMove = false,
             canResizeStart = true,
             canResizeEnd = false,
@@ -340,7 +331,7 @@ internal class TimelineGestureStateTest {
             dragAmount = scale.fetchOffset(dayEnd) - scale.fetchOffset(date.at(23, 0)),
             timeTask = timeTask,
             scale = scale,
-            freeTimeRanges = emptyList(),
+            timeTasks = emptyList(),
             timeStep = TIME_STEP,
             minimumTaskDuration = TIME_STEP,
         )
@@ -358,8 +349,6 @@ internal class TimelineGestureStateTest {
             date = previousDay,
             timeRange = TimeRange(previousDay.at(23, 0), date.at(1, 0)),
             visibleTimeRange = TimeRange(date, date.at(1, 0)),
-            minimumStartTime = previousDay.at(23, 0),
-            maximumEndTime = date.at(2, 0),
             canMove = false,
             canResizeStart = false,
             canResizeEnd = true,
@@ -374,7 +363,7 @@ internal class TimelineGestureStateTest {
             dragAmount = scale.fetchOffset(date) - scale.fetchOffset(date.at(1, 0)),
             timeTask = timeTask,
             scale = scale,
-            freeTimeRanges = emptyList(),
+            timeTasks = emptyList(),
             timeStep = TIME_STEP,
             minimumTaskDuration = TIME_STEP,
         )
@@ -397,7 +386,7 @@ internal class TimelineGestureStateTest {
                 scale.fetchOffset(date.at(10, 0)),
             timeTask = timeTask,
             scale = scale,
-            freeTimeRanges = emptyList(),
+            timeTasks = emptyList(),
             timeStep = TIME_STEP,
             minimumTaskDuration = TIME_STEP,
         )
@@ -433,27 +422,27 @@ internal class TimelineGestureStateTest {
         }
 
         state.dragTask(
-            dragAmount = scale.fetchOffset(date.at(14, 0)) -
+            dragAmount = 2f * DAY_HEIGHT -
                 scale.fetchOffset(date.at(10, 0)),
             timeTask = timeTask,
             scale = scale,
-            freeTimeRanges = emptyList(),
+            timeTasks = emptyList(),
             timeStep = TIME_STEP,
             minimumTaskDuration = TIME_STEP,
         )
-        assertEquals(date.at(11, 0), state.fetchTimeRange(timeTask).to)
+        assertEquals(date.shiftDay(), state.fetchTimeRange(timeTask).to)
 
         state.dragTask(
-            dragAmount = scale.fetchOffset(date.at(10, 55)) -
-                scale.fetchOffset(date.at(11, 0)),
+            dragAmount = scale.fetchOffset(date.at(23, 55)) -
+                scale.fetchOffset(date.shiftDay()),
             timeTask = timeTask,
             scale = scale,
-            freeTimeRanges = emptyList(),
+            timeTasks = emptyList(),
             timeStep = TIME_STEP,
             minimumTaskDuration = TIME_STEP,
         )
 
-        assertEquals(date.at(10, 55), state.fetchTimeRange(timeTask).to)
+        assertEquals(date.at(23, 55), state.fetchTimeRange(timeTask).to)
     }
 
     @Test
@@ -470,23 +459,23 @@ internal class TimelineGestureStateTest {
             dragAmount = -DAY_HEIGHT,
             timeTask = timeTask,
             scale = scale,
-            freeTimeRanges = emptyList(),
+            timeTasks = emptyList(),
             timeStep = TIME_STEP,
             minimumTaskDuration = TIME_STEP,
         )
-        assertEquals(date.at(8, 0), state.fetchTimeRange(timeTask).from)
+        assertEquals(date.at(0, 0), state.fetchTimeRange(timeTask).from)
 
         state.dragTask(
-            dragAmount = scale.fetchOffset(date.at(8, 5)) -
-                scale.fetchOffset(date.at(8, 0)),
+            dragAmount = scale.fetchOffset(date.at(0, 5)) -
+                scale.fetchOffset(date.at(0, 0)),
             timeTask = timeTask,
             scale = scale,
-            freeTimeRanges = emptyList(),
+            timeTasks = emptyList(),
             timeStep = TIME_STEP,
             minimumTaskDuration = TIME_STEP,
         )
 
-        assertEquals(date.at(8, 5), state.fetchTimeRange(timeTask).from)
+        assertEquals(date.at(0, 5), state.fetchTimeRange(timeTask).from)
     }
 
     @Test
@@ -504,7 +493,7 @@ internal class TimelineGestureStateTest {
                 dragAmount = 2f,
                 timeTask = timeTask,
                 scale = scale,
-                freeTimeRanges = emptyList(),
+                timeTasks = emptyList(),
                 timeStep = TIME_STEP,
                 minimumTaskDuration = TIME_STEP,
             )
@@ -523,16 +512,15 @@ internal class TimelineGestureStateTest {
 
     private fun timeTask(
         date: Date,
+        key: Long = 1L,
         timeRange: TimeRange = TimeRange(date.at(9, 0), date.at(10, 0)),
         visibleTimeRange: TimeRange = timeRange,
-        minimumStartTime: Date = date.at(8, 0),
-        maximumEndTime: Date = date.at(11, 0),
         canMove: Boolean = true,
         canResizeStart: Boolean = true,
         canResizeEnd: Boolean = true,
     ): TimelineTimeTaskUi {
         val task = TimeTaskUi(
-            key = 1L,
+            key = key,
             date = date,
             timeRanges = timeRange,
             category = MainCategoryUi(id = 1L),
@@ -541,8 +529,6 @@ internal class TimelineGestureStateTest {
             timeTask = task,
             executionStatus = TimeTaskStatus.PLANNED,
             visibleTimeRange = visibleTimeRange,
-            minimumStartTime = minimumStartTime,
-            maximumEndTime = maximumEndTime,
             canMove = canMove,
             canResizeStart = canResizeStart,
             canResizeEnd = canResizeEnd,

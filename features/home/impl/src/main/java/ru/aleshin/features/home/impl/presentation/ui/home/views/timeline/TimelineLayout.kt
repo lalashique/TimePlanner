@@ -46,49 +46,64 @@ internal object TimelineLayout {
         var currentTime = dayTimeRange.from.time
         var currentOffset = verticalPadding
 
-        timeTasks.sortedBy { timeTask -> timeTask.visibleTimeRange.from }.forEach { timeTask ->
-            val taskStart = max(currentTime, timeTask.visibleTimeRange.from.time)
-            if (taskStart > currentTime) {
+        fetchOverlapGroups(timeTasks).forEach { group ->
+            val groupStart = max(currentTime, group.minOf { it.visibleTimeRange.from.time })
+            val groupEnd = group.maxOf { it.visibleTimeRange.to.time }
+            if (groupStart > currentTime) {
                 currentOffset = addScaleSegment(
                     segments = scaleSegments,
-                    timeRange = TimeRange(Date(currentTime), Date(taskStart)),
+                    timeRange = TimeRange(Date(currentTime), Date(groupStart)),
                     currentOffset = currentOffset,
                     height = calculateFreeTimeHeight(
-                        duration = taskStart - currentTime,
+                        duration = groupStart - currentTime,
                         hourHeight = hourHeight,
                         minimumHeight = minimumFreeTimeHeight,
                         scale = freeTimeScale,
                     ),
                 )
             }
+            if (groupEnd <= groupStart) return@forEach
 
-            val taskEnd = timeTask.visibleTimeRange.to.time
-            if (taskEnd > taskStart) {
-                val taskHeight = calculateTaskHeight(
-                    duration = taskEnd - taskStart,
-                    hourHeight = hourHeight,
-                    minimumHeight = minimumTaskHeight,
-                    maximumHeight = maximumTaskHeight,
-                    longTaskThreshold = longTaskThreshold,
-                    longTaskScale = longTaskScale,
-                )
-                scaleSegments.add(
-                    TimelineScaleSegment(
-                        timeRange = TimeRange(Date(taskStart), Date(taskEnd)),
-                        top = currentOffset,
-                        bottom = currentOffset + taskHeight,
+            if (group.size == 1) {
+                currentOffset = addScaleSegment(
+                    segments = scaleSegments,
+                    timeRange = TimeRange(Date(groupStart), Date(groupEnd)),
+                    currentOffset = currentOffset,
+                    height = calculateTaskHeight(
+                        duration = groupEnd - groupStart,
+                        hourHeight = hourHeight,
+                        minimumHeight = minimumTaskHeight,
+                        maximumHeight = maximumTaskHeight,
+                        longTaskThreshold = longTaskThreshold,
+                        longTaskScale = longTaskScale,
                     ),
                 )
+            } else {
+                calculateOverlapGroupHeights(group, hourHeight, minimumTaskHeight).forEach { (timeRange, height) ->
+                    currentOffset = addScaleSegment(
+                        segments = scaleSegments,
+                        timeRange = timeRange,
+                        currentOffset = currentOffset,
+                        height = height,
+                    )
+                }
+            }
+            group.forEach { timeTask ->
+                val top = scaleSegments.first { segment ->
+                    segment.timeRange.from.time == max(groupStart, timeTask.visibleTimeRange.from.time)
+                }.top
+                val bottom = scaleSegments.last { segment ->
+                    segment.timeRange.to == timeTask.visibleTimeRange.to
+                }.bottom
                 taskPositions.add(
                     TimelineTaskPosition(
                         timeTaskId = timeTask.timeTask.key,
-                        top = currentOffset + taskSpace / 2f,
-                        height = (taskHeight - taskSpace).coerceAtLeast(0f),
+                        top = top + taskSpace / 2f,
+                        height = (bottom - top - taskSpace).coerceAtLeast(0f),
                     ),
                 )
-                currentOffset += taskHeight
-                currentTime = taskEnd
             }
+            currentTime = groupEnd
         }
         if (currentTime < dayTimeRange.to.time) {
             currentOffset = addScaleSegment(
@@ -113,6 +128,73 @@ internal object TimelineLayout {
             ),
             taskPositions = taskPositions,
         )
+    }
+
+    /** Splits overlapping time ranges into side by side lanes. */
+    fun calculateLanes(timeRanges: List<TimeRange>): List<TimelineTaskLane> {
+        val result = MutableList(timeRanges.size) { TimelineTaskLane(index = 0, count = 1) }
+        val group = mutableMapOf<Int, Int>()
+        val laneEnds = mutableListOf<Date>()
+
+        fun closeGroup() {
+            group.forEach { (rangeIndex, laneIndex) ->
+                result[rangeIndex] = TimelineTaskLane(index = laneIndex, count = laneEnds.size)
+            }
+            group.clear()
+            laneEnds.clear()
+        }
+
+        timeRanges.withIndex().sortedBy { (_, timeRange) -> timeRange.from }.forEach { (index, timeRange) ->
+            if (laneEnds.isNotEmpty() && laneEnds.all { laneEnd -> laneEnd <= timeRange.from }) closeGroup()
+            val freeLane = laneEnds.indexOfFirst { laneEnd -> laneEnd <= timeRange.from }
+            if (freeLane >= 0) {
+                laneEnds[freeLane] = timeRange.to
+                group[index] = freeLane
+            } else {
+                laneEnds.add(timeRange.to)
+                group[index] = laneEnds.lastIndex
+            }
+        }
+        closeGroup()
+        return result
+    }
+
+    /**
+     * Keeps cards from covering each other while a dragged card pushes its neighbours,
+     * because short tasks are drawn taller than their time on the scale.
+     */
+    fun stackTaskPositions(
+        positions: List<TimelineTaskPosition>,
+        timeRanges: List<TimeRange>,
+        lanes: List<TimelineTaskLane>,
+        draggedIndex: Int,
+        taskSpace: Float,
+    ): List<TimelineTaskPosition> {
+        val result = positions.toMutableList()
+        val dragged = positions[draggedIndex]
+        val draggedRange = timeRanges[draggedIndex]
+        val indexes = positions.indices.filter { index ->
+            index != draggedIndex && lanes[index].count == 1
+        }
+
+        var nextTop = dragged.top + dragged.height + taskSpace
+        indexes.filter { index -> timeRanges[index].from >= draggedRange.to }
+            .sortedBy { index -> timeRanges[index].from }
+            .forEach { index ->
+                result[index] = result[index].copy(top = max(result[index].top, nextTop))
+                nextTop = result[index].top + result[index].height + taskSpace
+            }
+        var nextBottom = dragged.top - taskSpace
+        indexes.filter { index -> timeRanges[index].to <= draggedRange.from }
+            .sortedByDescending { index -> timeRanges[index].to }
+            .forEach { index ->
+                val position = result[index]
+                result[index] = position.copy(
+                    top = min(position.top, nextBottom - position.height).coerceAtLeast(0f),
+                )
+                nextBottom = result[index].top - taskSpace
+            }
+        return result
     }
 
     fun fetchVisibleHourTimes(
@@ -237,6 +319,49 @@ internal object TimelineLayout {
                 height = readableHeight,
             )
         }
+    }
+
+    private fun fetchOverlapGroups(timeTasks: List<TimelineTimeTaskUi>): List<List<TimelineTimeTaskUi>> {
+        val groups = mutableListOf<MutableList<TimelineTimeTaskUi>>()
+        var groupEnd: Date? = null
+
+        timeTasks.sortedBy { timeTask -> timeTask.visibleTimeRange.from }.forEach { timeTask ->
+            val timeRange = timeTask.visibleTimeRange
+            val currentEnd = groupEnd
+            if (currentEnd != null && timeRange.from < currentEnd) {
+                groups.last().add(timeTask)
+                groupEnd = maxOf(currentEnd, timeRange.to)
+            } else {
+                groups.add(mutableListOf(timeTask))
+                groupEnd = timeRange.to
+            }
+        }
+        return groups
+    }
+
+    private fun calculateOverlapGroupHeights(
+        group: List<TimelineTimeTaskUi>,
+        hourHeight: Float,
+        minimumTaskHeight: Float,
+    ): List<Pair<TimeRange, Float>> {
+        val timeRanges = group.flatMap { timeTask ->
+            listOf(timeTask.visibleTimeRange.from, timeTask.visibleTimeRange.to)
+        }.distinct().sorted().zipWithNext { from, to -> TimeRange(from, to) }
+        val heights = timeRanges.map { timeRange ->
+            (timeRange.to.time - timeRange.from.time).toFloat() / Constants.Date.MILLIS_IN_HOUR * hourHeight
+        }.toMutableList()
+
+        group.forEach { timeTask ->
+            val indexes = timeRanges.indices.filter { index ->
+                timeRanges[index].from >= timeTask.visibleTimeRange.from &&
+                    timeRanges[index].to <= timeTask.visibleTimeRange.to
+            }
+            val height = indexes.sumOf { index -> heights[index].toDouble() }.toFloat()
+            if (height > 0f && height < minimumTaskHeight) {
+                indexes.forEach { index -> heights[index] *= minimumTaskHeight / height }
+            }
+        }
+        return timeRanges.zip(heights)
     }
 
     private fun addScaleSegment(

@@ -16,6 +16,7 @@
 package ru.aleshin.features.home.impl.presentation.ui.home.views.timeline
 
 import ru.aleshin.core.utils.functional.TimeRange
+import ru.aleshin.features.home.impl.domain.entities.TimelineCollisionMode
 
 /**
  * @author Stanislav Aleshin on 17.07.2026.
@@ -27,4 +28,6 @@ internal data class TimelineTaskEdit(
     val previousDragMode: TimelineTaskDragMode?,
     val originalTimeRange: TimeRange,
     val currentTimeRange: TimeRange,
+    val collisionMode: TimelineCollisionMode,
+    val affectedTimeRanges: Map<Long, TimeRange> = emptyMap(),
 )

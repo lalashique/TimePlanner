@@ -1,5 +1,5 @@
 > **DayPlanner** is an unofficial fork of [v1tzor/TimePlanner](https://github.com/v1tzor/TimePlanner) by Stanislav Aleshin, under the same Apache 2.0 license.
-> Changes: a Categories section in Settings, plus a separate app ID, name, version and in-app links, so it installs next to the original.
+> Changes: a Categories section in Settings, four drag modes with undo and drag to create on the Timeline, plus a separate app ID, name, version and in-app links, so it installs next to the original.
 
 <div align="start">
   <br />

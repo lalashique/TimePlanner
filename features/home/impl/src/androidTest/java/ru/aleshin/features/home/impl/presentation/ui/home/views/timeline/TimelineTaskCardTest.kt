@@ -202,8 +202,6 @@ internal class TimelineTaskCardTest {
             timeTask = task,
             executionStatus = TimeTaskStatus.PLANNED,
             visibleTimeRange = timeRange,
-            minimumStartTime = date,
-            maximumEndTime = date.shiftDay(),
             canMove = true,
             canResizeStart = false,
             canResizeEnd = false,

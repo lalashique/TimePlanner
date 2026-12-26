@@ -68,6 +68,39 @@ internal class TimelineLayoutTest {
     }
 
     @Test
+    fun calculateKeepsOverlappingTasksOnOneScale() {
+        val date = date()
+        val result = TimelineLayout.calculate(
+            dayTimeRange = TimeRange(date, date.shiftDay()),
+            timeTasks = listOf(
+                timeTask(1L, date, 9, 0, 12, 0),
+                timeTask(2L, date, 10, 0, 10, 10),
+                timeTask(3L, date, 11, 30, 13, 0),
+                timeTask(4L, date, 9, 0, 9, 30),
+            ),
+            hourHeight = HOUR_HEIGHT,
+            minimumTaskHeight = MINIMUM_TASK_HEIGHT,
+            maximumTaskHeight = MAXIMUM_TASK_HEIGHT,
+            longTaskThreshold = LONG_TASK_THRESHOLD,
+            longTaskScale = LONG_TASK_SCALE,
+            minimumFreeTimeHeight = MINIMUM_FREE_TIME_HEIGHT,
+            freeTimeScale = FREE_TIME_SCALE,
+            taskSpace = TASK_SPACE,
+            verticalPadding = VERTICAL_PADDING,
+        )
+        val positions = result.taskPositions.associateBy { position -> position.timeTaskId }
+
+        assertEquals(setOf(1L, 2L, 3L, 4L), positions.keys)
+        assertTrue(positions.values.all { it.height >= MINIMUM_TASK_HEIGHT - TASK_SPACE - TOLERANCE })
+        assertEquals(positions.getValue(1L).top, positions.getValue(4L).top, TOLERANCE)
+        assertEquals(
+            result.scale.fetchOffset(date.at(11, 30)) + TASK_SPACE / 2f,
+            positions.getValue(3L).top,
+            TOLERANCE,
+        )
+    }
+
+    @Test
     fun calculateLimitsLongTaskHeight() {
         val date = date()
         val result = TimelineLayout.calculate(
@@ -484,8 +517,6 @@ internal class TimelineLayoutTest {
             timeTask = task,
             executionStatus = TimeTaskStatus.PLANNED,
             visibleTimeRange = task.timeRanges,
-            minimumStartTime = date,
-            maximumEndTime = date.shiftDay(),
             canMove = true,
             canResizeStart = true,
             canResizeEnd = true,

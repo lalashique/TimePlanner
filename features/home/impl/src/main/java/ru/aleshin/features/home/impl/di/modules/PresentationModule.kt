@@ -21,6 +21,7 @@ import ru.aleshin.core.utils.architecture.store.BaseComposeStore
 import ru.aleshin.core.utils.di.FeatureScope
 import ru.aleshin.features.home.api.HomeContentProviderFactory
 import ru.aleshin.features.home.impl.navigation.DefaultHomeContentProviderFactory
+import ru.aleshin.features.home.impl.presentation.managers.TimelineCollisionModeStorage
 import ru.aleshin.features.home.impl.presentation.ui.home.contract.HomeState
 import ru.aleshin.features.home.impl.presentation.ui.home.store.HomeComposeStore
 import ru.aleshin.features.home.impl.presentation.ui.home.store.NavigationWorkProcessor
@@ -52,5 +53,9 @@ internal interface PresentationModule {
     @Binds
     @FeatureScope
     fun bindTimelineWorkProcessor(processor: TimelineWorkProcessor.Base): TimelineWorkProcessor
+
+    @Binds
+    @FeatureScope
+    fun bindTimelineCollisionModeStorage(storage: TimelineCollisionModeStorage.Base): TimelineCollisionModeStorage
 
 }

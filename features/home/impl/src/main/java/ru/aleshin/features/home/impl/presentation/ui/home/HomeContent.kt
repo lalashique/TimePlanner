@@ -19,8 +19,11 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Snackbar
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -34,6 +37,7 @@ import ru.aleshin.core.utils.architecture.store.compose.handleEffects
 import ru.aleshin.core.utils.architecture.store.compose.stateAsState
 import ru.aleshin.features.home.impl.presentation.mapppers.mapToMessage
 import ru.aleshin.features.home.impl.presentation.theme.HomeThemeRes
+import ru.aleshin.features.home.impl.presentation.theme.tokens.HomeLayoutDefaults
 import ru.aleshin.features.home.impl.presentation.ui.home.contract.HomeEffect
 import ru.aleshin.features.home.impl.presentation.ui.home.contract.HomeEvent
 import ru.aleshin.features.home.impl.presentation.ui.home.store.HomeComponent
@@ -43,6 +47,7 @@ import ru.aleshin.features.home.impl.presentation.ui.home.views.sections.HomeDat
 import ru.aleshin.timeplanner.core.ui.views.AdaptiveLayoutInfo
 import ru.aleshin.timeplanner.core.ui.views.ErrorSnackbar
 import ru.aleshin.timeplanner.core.ui.views.rememberAdaptiveLayoutInfo
+import kotlinx.coroutines.launch
 
 /**
  * @author Stanislav Aleshin on 18.02.2023.
@@ -104,7 +109,14 @@ internal fun HomeContent(
         },
         snackbarHost = {
             SnackbarHost(hostState = snackbarHostState) { snackbarData ->
-                ErrorSnackbar(snackbarData = snackbarData)
+                if (snackbarData.visuals.actionLabel != null) {
+                    Snackbar(
+                        modifier = Modifier.padding(bottom = HomeLayoutDefaults.TimelineControlsHeight),
+                        snackbarData = snackbarData,
+                    )
+                } else {
+                    ErrorSnackbar(snackbarData = snackbarData)
+                }
             }
         },
         contentWindowInsets = WindowInsets(),
@@ -136,6 +148,18 @@ internal fun HomeContent(
                 message = effect.failures.mapToMessage(strings),
                 withDismissAction = true,
             )
+            is HomeEffect.ShowTimelineUndo -> launch {
+                snackbarHostState.currentSnackbarData?.dismiss()
+                val result = snackbarHostState.showSnackbar(
+                    message = strings.timelineTimeChangedTitle,
+                    actionLabel = strings.timelineUndoTitle,
+                    withDismissAction = true,
+                    duration = SnackbarDuration.Long,
+                )
+                if (result == SnackbarResult.ActionPerformed) {
+                    store.dispatchEvent(HomeEvent.PressUndoTimelineUpdate(effect.updates))
+                }
+            }
         }
     }
 }

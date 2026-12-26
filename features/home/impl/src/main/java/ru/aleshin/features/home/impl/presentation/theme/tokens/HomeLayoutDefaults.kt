@@ -27,4 +27,5 @@ internal object HomeLayoutDefaults {
     val TimelineMaxWidth = 1040.dp
     val TimelineTaskMaxWidth = 480.dp
     val SupportingPanePreferredWidth = 360.dp
+    val TimelineControlsHeight = 124.dp
 }

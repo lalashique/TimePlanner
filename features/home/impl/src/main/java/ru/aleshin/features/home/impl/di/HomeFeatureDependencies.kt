@@ -15,6 +15,7 @@
  */
 package ru.aleshin.features.home.impl.di
 
+import android.content.Context
 import ru.aleshin.core.domain.common.ScheduleStatusChecker
 import ru.aleshin.core.domain.common.RecurringScheduleManager
 import ru.aleshin.core.domain.common.TimeOverlayManager
@@ -53,4 +54,5 @@ public interface HomeFeatureDependencies : BaseFeatureDependencies {
     public val templatesAlarmManager: TemplatesAlarmManager
     public val taskStatusManager: TimeTaskStatusChecker
     public val dateManger: DateManager
+    public val applicationContext: Context
 }

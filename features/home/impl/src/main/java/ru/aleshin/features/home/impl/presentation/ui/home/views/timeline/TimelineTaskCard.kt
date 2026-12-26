@@ -69,6 +69,7 @@ internal fun TimelineTaskCard(
     model: TimelineTimeTaskUi,
     timeRange: TimeRange,
     colors: HomeCategoryColors,
+    laneCount: Int = 1,
     isSelected: Boolean,
     isDragging: Boolean,
     onClick: () -> Unit,
@@ -118,11 +119,13 @@ internal fun TimelineTaskCard(
                         .fillMaxHeight()
                         .background(colors.accent),
                 )
-                TimelineTaskCategory(
-                    modifier = Modifier.padding(start = 10.dp),
-                    model = model,
-                    colors = colors,
-                )
+                if (laneCount == 1) {
+                    TimelineTaskCategory(
+                        modifier = Modifier.padding(start = 10.dp),
+                        model = model,
+                        colors = colors,
+                    )
+                }
                 TimelineTaskContent(
                     modifier = Modifier.weight(1f),
                     model = model,
@@ -130,7 +133,7 @@ internal fun TimelineTaskCard(
                     isDragging = isDragging,
                     colors = colors,
                 )
-                if (isCompleted && !isSelected) {
+                if (isCompleted && !isSelected && laneCount <= MAX_LANES_WITH_DONE_BUTTON) {
                     IconButton(onClick = onDoneChange) {
                         Icon(
                             modifier = Modifier.size(24.dp),
@@ -397,6 +400,7 @@ private fun TimelineTaskEdgeHandle(
     }
 }
 
+private const val MAX_LANES_WITH_DONE_BUTTON = 2
 private val TASK_HANDLE_VISIBLE_HEIGHT = 2.dp
 private val TASK_HANDLE_TOUCH_HEIGHT = 12.dp
 private val TASK_HANDLE_TOUCH_PADDING = 18.dp

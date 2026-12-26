@@ -28,4 +28,6 @@ internal data class TimelineTaskUpdateRequestUi(
     val operationId: Long,
     val timeTaskId: Long,
     val timeRange: TimeRange,
+    val affectedTimeRanges: Map<Long, TimeRange> = emptyMap(),
+    val isOverlapAllowed: Boolean = false,
 )

@@ -18,7 +18,9 @@ package ru.aleshin.features.home.impl.presentation.ui.home.views.timeline
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
@@ -42,6 +44,7 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import ru.aleshin.core.presentation.models.tasks.TimeTaskUi
+import ru.aleshin.features.home.impl.domain.entities.TimelineCollisionMode
 import ru.aleshin.features.home.impl.presentation.models.TimelineScheduleUi
 import ru.aleshin.features.home.impl.presentation.models.TimelineTaskUpdateRequestUi
 import ru.aleshin.features.home.impl.presentation.theme.HomeThemeRes
@@ -59,6 +62,8 @@ internal fun TimelineTab(
     pendingTimeTaskUpdate: TimelineTaskUpdateRequestUi?,
     failedTimeTaskUpdate: TimelineTaskUpdateRequestUi?,
     taskMaxWidth: Dp? = null,
+    collisionMode: TimelineCollisionMode,
+    onCollisionModeChange: (TimelineCollisionMode) -> Unit,
     onTimeTaskEdit: (Long) -> Unit,
     onTaskDoneChange: (TimeTaskUi) -> Unit,
     onTimeTaskAdd: (Date, Date) -> Unit,
@@ -94,6 +99,7 @@ internal fun TimelineTab(
                 pendingTimeTaskUpdate = pendingTimeTaskUpdate,
                 failedTimeTaskUpdate = failedTimeTaskUpdate,
                 taskMaxWidth = taskMaxWidth,
+                collisionMode = collisionMode,
                 scrollState = scrollState,
                 viewportHeight = viewportHeight,
                 gestureState = gestureState,
@@ -106,20 +112,26 @@ internal fun TimelineTab(
                 },
             )
         }
-        if (
-            gestureState.selectedTimeTaskId == null &&
-            !gestureState.isTimeTaskUpdatePending(pendingTimeTaskUpdate)
+        val isUpdatePending = gestureState.isTimeTaskUpdatePending(pendingTimeTaskUpdate)
+        Column(
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .padding(end = 16.dp, bottom = 16.dp),
+            horizontalAlignment = Alignment.End,
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            FloatingActionButton(
-                modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .padding(end = 16.dp, bottom = 16.dp),
-                onClick = onAddClick,
-            ) {
-                Icon(
-                    imageVector = Icons.Default.Add,
-                    contentDescription = HomeThemeRes.strings.addTaskTitle,
-                )
+            TimelineCollisionModeButton(
+                mode = collisionMode,
+                enabled = gestureState.taskEdit == null && !isUpdatePending,
+                onModeChange = onCollisionModeChange,
+            )
+            if (gestureState.selectedTimeTaskId == null && !isUpdatePending) {
+                FloatingActionButton(onClick = onAddClick) {
+                    Icon(
+                        imageVector = Icons.Default.Add,
+                        contentDescription = HomeThemeRes.strings.addTaskTitle,
+                    )
+                }
             }
         }
     }

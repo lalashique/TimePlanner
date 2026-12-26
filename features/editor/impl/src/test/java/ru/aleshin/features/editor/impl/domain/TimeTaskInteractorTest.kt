@@ -82,6 +82,27 @@ internal class TimeTaskInteractorTest {
     }
 
     @Test
+    fun overlappingTaskCanBeSavedOnlyWhileItsTimeIsUnchanged() = runBlocking {
+        val task = task(key = 1L, linkedTemplateId = null)
+        val overlapping = task(
+            key = 2L,
+            linkedTemplateId = null,
+            timeRange = TimeRange(currentDate.at(9, 30), currentDate.at(10, 30)),
+        )
+        scheduleRepository.schedules.add(currentDate.time)
+        timeTaskRepository.tasks.addAll(listOf(task, overlapping))
+
+        val noteResult = interactor.updateTimeTask(task.copy(note = "Updated note"))
+        val timeResult = interactor.updateTimeTask(
+            task.copy(timeRange = TimeRange(currentDate.at(9, 15), currentDate.at(10, 15))),
+        )
+
+        assertTrue(noteResult is Either.Right)
+        assertTrue(timeResult is Either.Left)
+        assertEquals("Updated note", timeTaskRepository.tasks.first { it.key == 1L }.note)
+    }
+
+    @Test
     fun deleteLinkedTaskRemovesOnlyTaskAndKeepsScheduleMarker() = runBlocking {
         val task = task(key = 1L, linkedTemplateId = 12L)
         scheduleRepository.schedules.add(currentDate.time)

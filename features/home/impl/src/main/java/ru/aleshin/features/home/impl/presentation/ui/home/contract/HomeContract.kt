@@ -33,6 +33,8 @@ import ru.aleshin.core.utils.architecture.store.contract.StoreState
 import ru.aleshin.core.utils.functional.DateSerializer
 import ru.aleshin.features.editor.api.EditorConfig
 import ru.aleshin.features.home.impl.domain.entities.HomeFailures
+import ru.aleshin.features.home.impl.domain.entities.TimelineCollisionMode
+import ru.aleshin.features.home.impl.domain.entities.TimelineTaskUpdate
 import ru.aleshin.features.home.impl.presentation.models.TimelineScheduleUi
 import ru.aleshin.features.home.impl.presentation.models.TimelineTaskUpdateRequestUi
 import java.util.Date
@@ -49,6 +51,7 @@ internal data class HomeState(
     val schedule: ScheduleDetailsUi? = null,
     val timelineSchedule: TimelineScheduleUi? = null,
     val homeViewMode: HomeViewMode = HomeViewMode.AGENDA,
+    val timelineCollisionMode: TimelineCollisionMode = TimelineCollisionMode.PUSH_EVENTS,
     val taskViewStatus: ViewToggleStatus = ViewToggleStatus.COMPACT,
     val calendarButtonBehavior: CalendarButtonBehavior = CalendarButtonBehavior.SET_CURRENT_DATE,
     @Transient
@@ -73,16 +76,20 @@ internal sealed class HomeEvent : StoreEvent {
     data class TimeTaskShiftDown(val timeTask: TimeTaskDetailsUi) : HomeEvent()
     data class PressViewToggleButton(val status: ViewToggleStatus) : HomeEvent()
     data class ChangeHomeViewMode(val mode: HomeViewMode) : HomeEvent()
+    data class ChangeTimelineCollisionMode(val mode: TimelineCollisionMode) : HomeEvent()
+    data class PressUndoTimelineUpdate(val updates: List<TimelineTaskUpdate>) : HomeEvent()
     data class UpdateTimelineTimeTask(val request: TimelineTaskUpdateRequestUi) : HomeEvent()
     data class ConfirmTimelineTimeTaskUpdate(val request: TimelineTaskUpdateRequestUi) : HomeEvent()
 }
 
 internal sealed class HomeEffect : StoreEffect {
     data class ShowError(val failures: HomeFailures) : HomeEffect()
+    data class ShowTimelineUndo(val updates: List<TimelineTaskUpdate>) : HomeEffect()
 }
 
 internal sealed class HomeAction : StoreAction {
     data class UpdateSettings(val settings: TasksSettings) : HomeAction()
+    data class UpdateTimelineCollisionMode(val mode: TimelineCollisionMode) : HomeAction()
     data class UpdateCurrentTime(val currentTime: Date) : HomeAction()
     data class UpdateSchedule(
         val date: Date,

@@ -75,6 +75,11 @@ internal interface TimeTaskInteractor {
         }
 
         override suspend fun updateTimeTask(timeTask: TimeTask) = eitherWrapper.wrap {
+            val previousTimeRange = timeTaskRepository.fetchTimeTaskById(timeTask.key)?.timeRange
+            if (previousTimeRange == timeTask.timeRange) {
+                timeTaskRepository.addOrUpdateTimeTask(timeTask)
+                return@wrap timeTask.key
+            }
             val timeRange = TimeRange(timeTask.date.shiftDay(-1), timeTask.date.shiftDay(1))
             val schedules = scheduleRepository.fetchSchedulesByRange(timeRange).first()
             val allTimeTask = schedules.map { it.timeTasks }.extractAllItem().toMutableList().apply {

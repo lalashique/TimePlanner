@@ -18,7 +18,6 @@ package ru.aleshin.features.home.impl.domain.entities
 import ru.aleshin.core.domain.entities.tasks.TimeTask
 import ru.aleshin.core.domain.entities.tasks.TimeTaskStatus
 import ru.aleshin.core.utils.functional.TimeRange
-import java.util.Date
 
 /**
  * @author Stanislav Aleshin on 17.07.2026.
@@ -27,8 +26,6 @@ internal data class TimelineTimeTask(
     val timeTask: TimeTask,
     val executionStatus: TimeTaskStatus,
     val visibleTimeRange: TimeRange,
-    val minimumStartTime: Date,
-    val maximumEndTime: Date,
     val canMove: Boolean,
     val canResizeStart: Boolean,
     val canResizeEnd: Boolean,

@@ -21,10 +21,12 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import ru.aleshin.core.utils.extensions.generateUniqueKey
 import ru.aleshin.core.utils.functional.TimeRange
+import ru.aleshin.features.home.impl.domain.common.TimelineCollisionBlock
+import ru.aleshin.features.home.impl.domain.common.TimelineCollisionResolver
+import ru.aleshin.features.home.impl.domain.entities.TimelineCollisionMode
 import ru.aleshin.features.home.impl.presentation.models.TimelineTaskUpdateRequestUi
 import ru.aleshin.features.home.impl.presentation.models.TimelineTimeTaskUi
 import java.util.Date
-import kotlin.math.abs
 import kotlin.math.roundToLong
 
 /**
@@ -84,6 +86,7 @@ internal class TimelineGestureState {
     fun startTaskEdit(
         timeTask: TimelineTimeTaskUi,
         mode: TimelineTaskDragMode,
+        collisionMode: TimelineCollisionMode = TimelineCollisionMode.PUSH_EVENTS,
         externalPendingUpdate: TimelineTaskUpdateRequestUi? = null,
     ): Boolean {
         val canStart = when (mode) {
@@ -110,6 +113,7 @@ internal class TimelineGestureState {
             previousDragMode = lastDragMode,
             originalTimeRange = timeRange,
             currentTimeRange = timeRange,
+            collisionMode = collisionMode,
         )
         lastDragMode = mode
         return true
@@ -119,91 +123,43 @@ internal class TimelineGestureState {
         dragAmount: Float,
         timeTask: TimelineTimeTaskUi,
         scale: TimelineScale,
-        freeTimeRanges: List<TimeRange>,
+        timeTasks: List<TimelineTimeTaskUi>,
         timeStep: Long,
         minimumTaskDuration: Long,
     ): Boolean {
         val edit = taskEdit?.takeIf { taskEdit ->
             taskEdit.timeTaskId == timeTask.timeTask.key
         } ?: return false
-        val rawOffset = dragOffset + dragAmount
-        var updatedOffset = rawOffset
-        val updatedRange = when (edit.mode) {
-            TimelineTaskDragMode.MOVE -> {
-                val moveStartRanges = fetchMoveStartRanges(
-                    edit = edit,
-                    timeTask = timeTask,
-                    freeTimeRanges = freeTimeRanges,
-                )
-                val minimumStartTime = moveStartRanges.minOfOrNull { timeRange ->
-                    timeRange.from
-                } ?: edit.originalTimeRange.from
-                val maximumStartTime = moveStartRanges.maxOfOrNull { timeRange ->
-                    timeRange.to
-                } ?: edit.originalTimeRange.from
-                updatedOffset = rawOffset.coerceToTimeRange(
-                    originalTime = edit.originalTimeRange.from,
-                    minimumTime = minimumStartTime,
-                    maximumTime = maximumStartTime,
-                    scale = scale,
-                )
-                moveTimeTask(
-                    edit = edit,
-                    dragOffset = updatedOffset,
-                    scale = scale,
-                    moveStartRanges = moveStartRanges,
-                    timeStep = timeStep,
-                )
-            }
-            TimelineTaskDragMode.RESIZE_START -> {
-                val maximumStartTime = Date(
-                    minOf(
-                        edit.originalTimeRange.to.time,
-                        timeTask.visibleTimeRange.to.time,
-                    ) - minimumTaskDuration,
-                )
-                updatedOffset = rawOffset.coerceToTimeRange(
-                    originalTime = edit.originalTimeRange.from,
-                    minimumTime = timeTask.minimumStartTime,
-                    maximumTime = maximumStartTime,
-                    scale = scale,
-                )
-                resizeTimeTaskStart(
-                    edit = edit,
-                    dragOffset = updatedOffset,
-                    timeTask = timeTask,
-                    scale = scale,
-                    timeStep = timeStep,
-                    minimumTaskDuration = minimumTaskDuration,
-                )
-            }
-            TimelineTaskDragMode.RESIZE_END -> {
-                val minimumEndTime = Date(
-                    maxOf(
-                        edit.originalTimeRange.from.time,
-                        timeTask.visibleTimeRange.from.time,
-                    ) + minimumTaskDuration,
-                )
-                updatedOffset = rawOffset.coerceToTimeRange(
-                    originalTime = edit.originalTimeRange.to,
-                    minimumTime = minimumEndTime,
-                    maximumTime = timeTask.maximumEndTime,
-                    scale = scale,
-                )
-                resizeTimeTaskEnd(
-                    edit = edit,
-                    dragOffset = updatedOffset,
-                    timeTask = timeTask,
-                    scale = scale,
-                    timeStep = timeStep,
-                    minimumTaskDuration = minimumTaskDuration,
-                )
-            }
+        val originalOffset = scale.fetchOffset(edit.fetchEditedTime(edit.originalTimeRange))
+        val editedOffset = (originalOffset + dragOffset + dragAmount).coerceIn(
+            scale.fetchOffset(scale.dayTimeRange.from),
+            scale.fetchOffset(scale.dayTimeRange.to),
+        )
+        val desiredTime = scale.fetchTime(editedOffset).snap(scale.dayTimeRange.from, timeStep)
+        val desiredTimeRange = edit.fetchDesiredTimeRange(desiredTime)
+        val result = TimelineCollisionResolver(
+            dayTimeRange = scale.dayTimeRange,
+            timeStep = timeStep,
+            minimumTaskDuration = minimumTaskDuration,
+        ).resolve(
+            originalTimeRange = edit.originalTimeRange,
+            desiredTimeRange = desiredTimeRange,
+            otherBlocks = timeTasks.mapNotNull { otherTimeTask ->
+                otherTimeTask.takeIf { it.timeTask.key != edit.timeTaskId }?.mapToCollisionBlock()
+            },
+            mode = edit.collisionMode,
+        )
+        dragOffset = if (result.timeRange == desiredTimeRange) {
+            editedOffset - originalOffset
+        } else {
+            scale.fetchOffset(edit.fetchEditedTime(result.timeRange)) - originalOffset
         }
-        val isTimeChanged = updatedRange != edit.currentTimeRange
-        dragOffset = updatedOffset
+        val isTimeChanged = result.timeRange != edit.currentTimeRange
         if (isTimeChanged) {
-            taskEdit = edit.copy(currentTimeRange = updatedRange)
+            taskEdit = edit.copy(
+                currentTimeRange = result.timeRange,
+                affectedTimeRanges = result.affectedTimeRanges,
+            )
         }
         return isTimeChanged
     }
@@ -222,6 +178,8 @@ internal class TimelineGestureState {
             operationId = generateUniqueKey(),
             timeTaskId = edit.timeTaskId,
             timeRange = edit.currentTimeRange,
+            affectedTimeRanges = edit.affectedTimeRanges,
+            isOverlapAllowed = edit.collisionMode == TimelineCollisionMode.OVERLAP,
         ).also { request ->
             pendingUpdate = request
         }
@@ -276,6 +234,14 @@ internal class TimelineGestureState {
         return externalPendingUpdate != null || pendingUpdate != null
     }
 
+    fun fetchAffectedTimeRanges(
+        externalPendingUpdate: TimelineTaskUpdateRequestUi? = null,
+    ): Map<Long, TimeRange> {
+        return taskEdit?.affectedTimeRanges
+            ?: (externalPendingUpdate ?: pendingUpdate)?.affectedTimeRanges
+            ?: emptyMap()
+    }
+
     fun fetchTimeRange(
         timeTask: TimelineTimeTaskUi,
         externalPendingUpdate: TimelineTaskUpdateRequestUi? = null,
@@ -283,6 +249,7 @@ internal class TimelineGestureState {
         return taskEdit
             ?.takeIf { edit -> edit.timeTaskId == timeTask.timeTask.key }
             ?.currentTimeRange
+            ?: fetchAffectedTimeRanges(externalPendingUpdate)[timeTask.timeTask.key]
             ?: (externalPendingUpdate ?: pendingUpdate)
                 ?.takeIf { request -> request.timeTaskId == timeTask.timeTask.key }
                 ?.timeRange
@@ -292,77 +259,27 @@ internal class TimelineGestureState {
             ?: timeTask.timeTask.timeRanges
     }
 
-    private fun moveTimeTask(
-        edit: TimelineTaskEdit,
-        dragOffset: Float,
-        scale: TimelineScale,
-        moveStartRanges: List<TimeRange>,
-        timeStep: Long,
-    ): TimeRange {
-        val startOffset = scale.fetchOffset(edit.originalTimeRange.from) + dragOffset
-        val desiredStart = scale.fetchTime(startOffset).snap(scale.dayTimeRange.from, timeStep)
-        val duration = edit.originalTimeRange.to.time - edit.originalTimeRange.from.time
-        val startTime = moveStartRanges.fetchNearestTime(desiredStart)
-            ?: edit.originalTimeRange.from
-
-        return TimeRange(
-            from = startTime,
-            to = Date(startTime.time + duration),
-        )
+    private fun TimelineTaskEdit.fetchEditedTime(timeRange: TimeRange): Date = when (mode) {
+        TimelineTaskDragMode.MOVE, TimelineTaskDragMode.RESIZE_START -> timeRange.from
+        TimelineTaskDragMode.RESIZE_END -> timeRange.to
     }
 
-    private fun fetchMoveStartRanges(
-        edit: TimelineTaskEdit,
-        timeTask: TimelineTimeTaskUi,
-        freeTimeRanges: List<TimeRange>,
-    ): List<TimeRange> {
-        val duration = edit.originalTimeRange.to.time - edit.originalTimeRange.from.time
-        val currentMoveRange = TimeRange(
-            from = timeTask.minimumStartTime,
-            to = Date(timeTask.maximumEndTime.time - duration),
-        )
-        return freeTimeRanges.mapNotNull { freeTimeRange ->
-            val latestStartTime = freeTimeRange.to.time - duration
-            if (latestStartTime < freeTimeRange.from.time) return@mapNotNull null
-            TimeRange(freeTimeRange.from, Date(latestStartTime))
-        } + currentMoveRange
+    private fun TimelineTaskEdit.fetchDesiredTimeRange(time: Date): TimeRange = when (mode) {
+        TimelineTaskDragMode.MOVE -> {
+            val duration = originalTimeRange.to.time - originalTimeRange.from.time
+            TimeRange(from = time, to = Date(time.time + duration))
+        }
+        TimelineTaskDragMode.RESIZE_START -> originalTimeRange.copy(from = time)
+        TimelineTaskDragMode.RESIZE_END -> originalTimeRange.copy(to = time)
     }
 
-    private fun resizeTimeTaskStart(
-        edit: TimelineTaskEdit,
-        dragOffset: Float,
-        timeTask: TimelineTimeTaskUi,
-        scale: TimelineScale,
-        timeStep: Long,
-        minimumTaskDuration: Long,
-    ): TimeRange {
-        val startOffset = scale.fetchOffset(edit.originalTimeRange.from) + dragOffset
-        val maximumStartTime = edit.originalTimeRange.to.time - minimumTaskDuration
-        val startTime = scale.fetchTime(startOffset)
-            .snap(scale.dayTimeRange.from, timeStep)
-            .time
-            .coerceIn(timeTask.minimumStartTime.time, maximumStartTime)
-
-        return edit.originalTimeRange.copy(from = Date(startTime))
-    }
-
-    private fun resizeTimeTaskEnd(
-        edit: TimelineTaskEdit,
-        dragOffset: Float,
-        timeTask: TimelineTimeTaskUi,
-        scale: TimelineScale,
-        timeStep: Long,
-        minimumTaskDuration: Long,
-    ): TimeRange {
-        val endOffset = scale.fetchOffset(edit.originalTimeRange.to) + dragOffset
-        val minimumEndTime = edit.originalTimeRange.from.time + minimumTaskDuration
-        val endTime = scale.fetchTime(endOffset)
-            .snap(scale.dayTimeRange.from, timeStep)
-            .time
-            .coerceIn(minimumEndTime, timeTask.maximumEndTime.time)
-
-        return edit.originalTimeRange.copy(to = Date(endTime))
-    }
+    private fun TimelineTimeTaskUi.mapToCollisionBlock() = TimelineCollisionBlock(
+        id = timeTask.key,
+        timeRange = timeTask.timeRanges,
+        canMove = canMove,
+        canResizeStart = canResizeStart,
+        canResizeEnd = canResizeEnd,
+    )
 
     private fun Date.snap(
         startTime: Date,
@@ -370,29 +287,5 @@ internal class TimelineGestureState {
     ): Date {
         val steps = ((time - startTime.time) / timeStep.toDouble()).roundToLong()
         return Date(startTime.time + steps * timeStep)
-    }
-
-    private fun Float.coerceToTimeRange(
-        originalTime: Date,
-        minimumTime: Date,
-        maximumTime: Date,
-        scale: TimelineScale,
-    ): Float {
-        val originalOffset = scale.fetchOffset(originalTime)
-        val minimumOffset = scale.fetchOffset(minimumTime) - originalOffset
-        val maximumOffset = scale.fetchOffset(maximumTime) - originalOffset
-        return coerceIn(minimumOffset, maximumOffset)
-    }
-
-    private fun List<TimeRange>.fetchNearestTime(time: Date): Date? {
-        return asSequence()
-            .flatMap { timeRange ->
-                sequenceOf(
-                    Date(time.time.coerceIn(timeRange.from.time, timeRange.to.time)),
-                    timeRange.from,
-                    timeRange.to,
-                )
-            }
-            .minByOrNull { possibleTime -> abs(possibleTime.time - time.time) }
     }
 }

@@ -37,6 +37,10 @@ internal data class HomeIcons(
     val timeline: Int,
     val dragIndicator: Int,
     val close: Int,
+    val collisionPushAll: Int,
+    val collisionPushEvents: Int,
+    val collisionResizeNext: Int,
+    val collisionOverlap: Int,
 )
 
 internal val baseHomeIcons = HomeIcons(
@@ -55,6 +59,10 @@ internal val baseHomeIcons = HomeIcons(
     timeline = R.drawable.ic_timeline,
     dragIndicator = R.drawable.ic_drag_indicator,
     close = R.drawable.ic_close,
+    collisionPushAll = R.drawable.ic_collision_push_all,
+    collisionPushEvents = R.drawable.ic_collision_push_events,
+    collisionResizeNext = R.drawable.ic_collision_resize_next,
+    collisionOverlap = R.drawable.ic_collision_overlap,
 )
 
 internal val LocalHomeIcons = staticCompositionLocalOf<HomeIcons> {

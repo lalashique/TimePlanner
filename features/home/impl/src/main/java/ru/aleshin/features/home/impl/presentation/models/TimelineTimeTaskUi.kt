@@ -19,9 +19,7 @@ import androidx.compose.runtime.Immutable
 import kotlinx.serialization.Serializable
 import ru.aleshin.core.domain.entities.tasks.TimeTaskStatus
 import ru.aleshin.core.presentation.models.tasks.TimeTaskUi
-import ru.aleshin.core.utils.functional.DateSerializer
 import ru.aleshin.core.utils.functional.TimeRange
-import java.util.Date
 
 /**
  * @author Stanislav Aleshin on 17.07.2026.
@@ -32,8 +30,6 @@ internal data class TimelineTimeTaskUi(
     val timeTask: TimeTaskUi,
     val executionStatus: TimeTaskStatus,
     val visibleTimeRange: TimeRange,
-    @Serializable(DateSerializer::class) val minimumStartTime: Date,
-    @Serializable(DateSerializer::class) val maximumEndTime: Date,
     val canMove: Boolean,
     val canResizeStart: Boolean,
     val canResizeEnd: Boolean,
