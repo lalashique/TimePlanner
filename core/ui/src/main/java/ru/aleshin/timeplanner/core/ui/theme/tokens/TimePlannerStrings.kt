@@ -107,7 +107,7 @@ data class TimePlannerStrings(
 )
 
 internal val russianTimePlannerString = TimePlannerStrings(
-    appName = "Time Planner",
+    appName = "DayPlanner",
     authorTitle = "Created by Aleshin Stanislav",
     startTaskNotifyText = "Начало события",
     ongoingTaskNotifyText = "Сейчас выполняется",
@@ -193,7 +193,7 @@ internal val russianTimePlannerString = TimePlannerStrings(
 )
 
 internal val englishTimePlannerString = TimePlannerStrings(
-    appName = "Time Planner",
+    appName = "DayPlanner",
     authorTitle = "Created by Aleshin Stanislav",
     startTaskNotifyText = "The beginning of the event",
     ongoingTaskNotifyText = "In progress",
@@ -279,7 +279,7 @@ internal val englishTimePlannerString = TimePlannerStrings(
 )
 
 internal val germanTimePlannerString = TimePlannerStrings(
-    appName = "Time Planner",
+    appName = "DayPlanner",
     authorTitle = "Erstellt von Aleshin Stanislav",
     startTaskNotifyText = "Beginn eines Ereignisses",
     ongoingTaskNotifyText = "Läuft gerade",
@@ -365,7 +365,7 @@ internal val germanTimePlannerString = TimePlannerStrings(
 )
 
 internal val spanishTimePlannerString = TimePlannerStrings(
-    appName = "Time Planner",
+    appName = "DayPlanner",
     authorTitle = "Creado por Aleshin Stanislav",
     startTaskNotifyText = "Inicio del evento",
     ongoingTaskNotifyText = "En curso",
@@ -451,7 +451,7 @@ internal val spanishTimePlannerString = TimePlannerStrings(
 )
 
 internal val persianTimePlannerString = TimePlannerStrings(
-    appName = "Time Planner",
+    appName = "DayPlanner",
     authorTitle = "ایجاد شده توسط Aleshin Stanislav",
     startTaskNotifyText = "آغاز رویداد",
     ongoingTaskNotifyText = "در حال انجام",
@@ -537,7 +537,7 @@ internal val persianTimePlannerString = TimePlannerStrings(
 )
 
 internal val frenchTimePlannerString = TimePlannerStrings(
-    appName = "Time Planner",
+    appName = "DayPlanner",
     authorTitle = "Créée par Aleshin Stanislav",
     startTaskNotifyText = "Début de l'évènement",
     ongoingTaskNotifyText = "En cours",
@@ -623,7 +623,7 @@ internal val frenchTimePlannerString = TimePlannerStrings(
 )
 
 internal val brazilianPortugueseTimePlannerString = TimePlannerStrings(
-    appName = "Time Planner",
+    appName = "DayPlanner",
     authorTitle = "Criado por Aleshin Stanislav",
     startTaskNotifyText = "Início do evento",
     ongoingTaskNotifyText = "Em andamento",
@@ -709,7 +709,7 @@ internal val brazilianPortugueseTimePlannerString = TimePlannerStrings(
 )
 
 internal val turkishTimePlannerString = TimePlannerStrings(
-    appName = "Zaman Planlayıcı",
+    appName = "DayPlanner",
     authorTitle = "Aleshin Stanislav tarafından oluşturuldu",
     startTaskNotifyText = "Etkinliğin başlangıcı",
     ongoingTaskNotifyText = "Devam ediyor",
@@ -795,7 +795,7 @@ internal val turkishTimePlannerString = TimePlannerStrings(
 )
 
 internal val vietnameseTimePlannerString = TimePlannerStrings(
-    appName = "Time Planner",
+    appName = "DayPlanner",
     authorTitle = "Được tạo bởi Aleshin Stanislav",
     startTaskNotifyText = "Khởi đầu của sự kiện",
     ongoingTaskNotifyText = "Đang thực hiện",
@@ -881,7 +881,7 @@ internal val vietnameseTimePlannerString = TimePlannerStrings(
 )
 
 internal val polishTimePlannerString = TimePlannerStrings(
-    appName = "Time Planner",
+    appName = "DayPlanner",
     authorTitle = "Stworzone przez Aleshin Stanislav",
     startTaskNotifyText = "Początek zdarzenia",
     ongoingTaskNotifyText = "W trakcie",
@@ -967,7 +967,7 @@ internal val polishTimePlannerString = TimePlannerStrings(
 )
 
 internal val italianTimePlannerString = TimePlannerStrings(
-    appName = "Time Planner",
+    appName = "DayPlanner",
     authorTitle = "Creata da Aleshin Stanislav",
     startTaskNotifyText = "L'inizio dell'evento",
     ongoingTaskNotifyText = "In corso",
@@ -1054,7 +1054,7 @@ internal val italianTimePlannerString = TimePlannerStrings(
 
 
 internal val chineseTimePlannerString = TimePlannerStrings(
-    appName = "Time Planner",
+    appName = "DayPlanner",
     authorTitle = "由 Aleshin Stanislav 创建",
     startTaskNotifyText = "事件开始",
     ongoingTaskNotifyText = "进行中",
