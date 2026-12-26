@@ -4,9 +4,9 @@
 <div align="start">
   <br />
   <img
-    src="https://github.com/v1tzor/TimePlanner/assets/116388544/b1b73712-0b71-431f-94fa-c5b5631b8109"
+    src="fastlane/metadata/android/en-US/images/icon.png"
     width="180"
-    alt="TimePlanner logo"
+    alt="DayPlanner logo"
   />
 
   <h1>TimePlanner</h1>
