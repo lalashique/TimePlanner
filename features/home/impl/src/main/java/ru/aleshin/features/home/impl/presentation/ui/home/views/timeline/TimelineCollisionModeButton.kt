@@ -15,18 +15,21 @@
  */
 package ru.aleshin.features.home.impl.presentation.ui.home.views.timeline
 
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.padding
+import android.widget.Toast
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -37,7 +40,7 @@ import ru.aleshin.features.home.impl.presentation.theme.tokens.HomeIcons
 import ru.aleshin.features.home.impl.presentation.theme.tokens.HomeStrings
 
 /**
- * Shows the current drag mode and switches to the next one on click.
+ * Shows the icon of the current drag mode. A click switches to the next one and names it in a toast.
  */
 @Composable
 internal fun TimelineCollisionModeButton(
@@ -46,34 +49,32 @@ internal fun TimelineCollisionModeButton(
     enabled: Boolean,
     onModeChange: (TimelineCollisionMode) -> Unit,
 ) {
-    val title = mode.fetchTitle(HomeThemeRes.strings)
-    val description = "${HomeThemeRes.strings.collisionModeIconDesc}: $title"
+    val context = LocalContext.current
+    val strings = HomeThemeRes.strings
+    val description = "${strings.collisionModeIconDesc}: ${mode.fetchTitle(strings)}"
+    var toast by remember { mutableStateOf<Toast?>(null) }
 
     Surface(
-        modifier = modifier.semantics { contentDescription = description },
-        onClick = { onModeChange(mode.next()) },
+        modifier = modifier
+            .size(48.dp)
+            .semantics { contentDescription = description },
+        onClick = {
+            val nextMode = mode.next()
+            onModeChange(nextMode)
+            toast?.cancel()
+            toast = Toast.makeText(context, nextMode.fetchTitle(strings), Toast.LENGTH_SHORT).apply { show() }
+        },
         enabled = enabled,
-        shape = MaterialTheme.shapes.large,
+        shape = CircleShape,
         color = MaterialTheme.colorScheme.secondaryContainer,
         contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
         shadowElevation = 3.dp,
     ) {
-        Row(
-            modifier = Modifier
-                .heightIn(min = 40.dp)
-                .padding(horizontal = 14.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
+        Box(contentAlignment = Alignment.Center) {
             Icon(
-                modifier = Modifier.size(20.dp),
+                modifier = Modifier.size(24.dp),
                 painter = painterResource(mode.fetchIcon(HomeThemeRes.icons)),
                 contentDescription = null,
-            )
-            Text(
-                text = title,
-                maxLines = 1,
-                style = MaterialTheme.typography.labelLarge,
             )
         }
     }
